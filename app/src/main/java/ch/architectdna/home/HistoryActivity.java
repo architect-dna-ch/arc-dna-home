@@ -99,7 +99,7 @@ public class HistoryActivity extends Activity {
         plays = new ArrayList<>();
         for (String[] p : all) if (matches(p)) plays.add(p);
         paintCrumbs();
-        if (globe != null) globe.invalidate();
+        if (globe != null) { globe.handTurned = false; globe.invalidate(); }
         if (mode == 1) showTop();
         else if (mode == 2) showAnimals();
         else if (mode == 3) showInsights();
@@ -966,6 +966,8 @@ public class HistoryActivity extends Activity {
 
         private double yaw;
         private boolean dragging, expanded, moved;
+        /** Turned by hand: stays where the finger left it (no turning back) until the filter changes. */
+        boolean handTurned;
         private float lastX, downX, downY;
         private float zoom = 1f;
         private final android.view.ScaleGestureDetector sgd;
@@ -1004,7 +1006,7 @@ public class HistoryActivity extends Activity {
                 lastX = downX = e.getX();
                 downY = e.getY();
             } else if (a == android.view.MotionEvent.ACTION_MOVE) {
-                if (Math.hypot(e.getX() - downX, e.getY() - downY) > dp(8)) moved = true;
+                if (Math.hypot(e.getX() - downX, e.getY() - downY) > dp(8)) { moved = true; handTurned = true; }
                 yaw += (e.getX() - lastX) / (getWidth() * 0.3);
                 lastX = e.getX();
             } else {
@@ -1035,8 +1037,8 @@ public class HistoryActivity extends Activity {
             picked.addAll(plays);
             float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.44f * zoom;
             // A narrowed selection turns to the front (its average hour); otherwise a slow spin. Drag to turn by hand.
-            if (dragging) {
-                // the finger decides
+            if (dragging || handTurned) {
+                // the finger decides, and its choice holds
             } else if (plays.size() < all.size() && !plays.isEmpty()) {
                 double sx = 0, sy = 0;
                 for (String[] q : plays) {
