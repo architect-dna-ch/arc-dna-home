@@ -49,7 +49,7 @@ public class HistoryActivity extends Activity {
     private String query = "";
     private int mode;                                             // 0 Verlauf, 1 Top, 2 Tiere
     private LinearLayout crumbs;
-    private View globe;
+    private PlayGlobe globe;
     private final Map<String, Integer> animalOf = new HashMap<>();
 
     private String valueOf(String cat, String[] p) {
