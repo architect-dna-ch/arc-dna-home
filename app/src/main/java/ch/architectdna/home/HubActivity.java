@@ -112,6 +112,7 @@ public class HubActivity extends Activity {
             {"🙂", t("Mood", "Stimmung"), t("How are you right now?", "Wie geht's dir gerade?"), MoodActivity.class},
         });
         section(col, t("Music", "Musik"), new Object[][]{
+            {"🏷", "Sticker Wall", t("Lock screen full of show-off stickers", "Sperrbildschirm voller Angeber-Sticker"), StickerWallActivity.class},
             {"💾", "ARC Player", t("Your face for whatever plays", "Dein Gesicht für alles, was läuft"), PlayerActivity.class},
             {"🔊", "ARC Remote", t("Steer the tablet's music", "Musik auf dem Tablet steuern"), RemoteActivity.class},
             {"🎧", t("Headphones", "Kopfhörer"), t("Send Bluetooth sound to this device or free it", "BT-Ton hierher holen oder freigeben"), BtAudioActivity.class},

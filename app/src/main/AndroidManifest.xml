@@ -814,6 +814,24 @@
                 android:resource="@xml/scroll_assist" />
         </service>
 
+        <!-- ARC Sticker Wall: 50 show-off stickers that float and swap, for lock + home screen. -->
+        <service
+            android:name=".StickerWallpaper"
+            android:exported="true"
+            android:label="ARC Sticker Wall"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/sticker_wallpaper" />
+        </service>
+        <activity
+            android:name=".StickerWallActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- ARC-DNA Live wallpaper: home + lock screen effects. -->
         <service
             android:name=".ArcWallpaper"
