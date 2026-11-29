@@ -1,0 +1,59 @@
+name: Build ARC Steer (Play Store)
+
+# ARC Steer is the Play Store app: built as an App Bundle (.aab) for Google Play,
+# plus an APK for testing by hand. Own tags (steer-v1.N), never "latest".
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'steer/**'
+      - '.github/workflows/steer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build bundle and APK
+        run: gradle :steer:bundleRelease :steer:assembleRelease --build-cache --stacktrace
+
+      - name: Rename outputs
+        run: |
+          cp steer/build/outputs/bundle/release/steer-release.aab ARC-Steer.aab
+          cp steer/build/outputs/apk/release/steer-release.apk ARC-Steer.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: steer-v1.${{ github.run_number }}
+          name: ARC Steer 1.${{ github.run_number }}
+          files: |
+            ARC-Steer.aab
+            ARC-Steer.apk
+          make_latest: false
+          body: |
+            **ARC-Steer.aab** → upload to Google Play Console (Release → Create new release).
+            **ARC-Steer.apk** → install by hand to try it.
+
+      # The APK also goes to the public mirror so testers can grab it without GitHub access.
+      - name: Mirror APK to public downloads
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, mirror skipped"; exit 0; fi
+          gh release create "steer-v1.${{ github.run_number }}" ARC-Steer.apk ARC-Steer.aab -R architect-dna-ch/arc-releases \
+            --title "ARC Steer 1.${{ github.run_number }}" --notes "ARC Steer: step out of your thoughts." --latest=false
