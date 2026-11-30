@@ -135,6 +135,12 @@ public class SteerActivity extends Activity {
         TextView help = text(t("If thoughts turn to ending your life: call your local emergency number. Switzerland: 143 (talk, 24/7) · 144 (emergency).",
             "Wenn Gedanken ans Sterben gehen: Hilfe holen. Schweiz: 143 (Die Dargebotene Hand, 24/7) · 144 (Notfall)."), 12, ink3, false);
         col.addView(help, lp(-1, -2, 40));
+        TextView stark = button(t("Violence in your family? → ARC Stark", "Gewalt in der Familie? → ARC Stark"), card, ink);
+        stark.setOnClickListener(v -> {
+            try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://architect-dna.ch/stark"))); }
+            catch (RuntimeException ignored) { }
+        });
+        col.addView(stark, lp(-1, dp(52), 12));
     }
 
     /* ---------------- the sequence ---------------- */

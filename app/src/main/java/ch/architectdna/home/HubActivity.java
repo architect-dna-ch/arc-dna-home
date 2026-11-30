@@ -125,6 +125,7 @@ public class HubActivity extends Activity {
             {"📚", t("Books", "Bücher"), t("E-books and codes", "E-Books und Codes"), BuecherActivity.class},
         });
         section(col, t("Help", "Hilfe"), new Object[][]{
+            {"🛡", "ARC Stark", t("Violence in the family: help, rights, record it", "Gewalt in der Familie: Hilfe, Rechte, festhalten"), StarkActivity.class},
             {"⚖️", "Einspruch", t("Formal letter under Swiss law", "Formeller Brief nach Schweizer Recht"), EinspruchActivity.class},
             {"⚓", "Anchor", t("A companion who knows your situation", "Begleiter, der deine Lage kennt"), AnchorActivity.class},
             {"🧭", t("Compass", "Kompass"), t("For hard days", "Für schwere Tage"), KompassActivity.class},
