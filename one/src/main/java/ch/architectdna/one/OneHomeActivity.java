@@ -164,7 +164,7 @@ public class OneHomeActivity extends Activity {
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams midl = new LinearLayout.LayoutParams(-1, -2); midl.topMargin = dp(14);
+        LinearLayout.LayoutParams midl = new LinearLayout.LayoutParams(-1, -2); midl.topMargin = dp(14); midl.bottomMargin = dp(18);   // air above Music One
         col.addView(mid, midl);
 
         label = text(11, RUST, Typeface.create("monospace", Typeface.BOLD));
@@ -175,7 +175,9 @@ public class OneHomeActivity extends Activity {
         intent = text(40, INK, Typeface.create("sans-serif-black", Typeface.NORMAL));
         intent.setLetterSpacing(-0.03f);
         intent.setLineSpacing(0, 0.98f);
-        intent.setAutoSizeTextTypeUniformWithConfiguration(26, 84, 2, TypedValue.COMPLEX_UNIT_SP);
+        intent.setAutoSizeTextTypeUniformWithConfiguration(24, 58, 2, TypedValue.COMPLEX_UNIT_SP);   // a long goal shrinks instead of shouting over 4 lines
+        intent.setMaxLines(4);
+        intent.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // private mode (tram, bus, queue): the sentence is blurred. Hold it to switch; tap peeks for 4 s.
         intent.setOnClickListener(v -> {
             if (isPrivate() && !peeking) { tick(v); peeking = true; render(); main.postDelayed(endPeek, 4000); return; }
@@ -186,7 +188,7 @@ public class OneHomeActivity extends Activity {
             redaction.setBounds(0, 0, Math.max(1, nr - nl), Math.max(1, nb - nt));
             v.invalidate();
         });
-        mid.addView(intent, new LinearLayout.LayoutParams(-1, dp(300)));
+        mid.addView(intent, new LinearLayout.LayoutParams(-1, dp(220)));
 
         editor = new EditText(this);
         editor.setTextColor(INK);
@@ -212,7 +214,7 @@ public class OneHomeActivity extends Activity {
         // "seit … · tippen zum Ändern" with the one way to close it out: ✓ Erledigt (tap twice — no accidents)
         sinceRow = new LinearLayout(this);
         sinceRow.setGravity(Gravity.CENTER_VERTICAL);
-        sinceRow.setPadding(0, dp(10), 0, 0);
+        sinceRow.setPadding(0, dp(14), 0, 0);
         since = text(13, INK2, Typeface.DEFAULT);
         since.setOnClickListener(v -> { tick(v); openEditor(); });
         sinceRow.addView(since, new LinearLayout.LayoutParams(0, -2, 1f));
