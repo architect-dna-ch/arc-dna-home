@@ -709,9 +709,9 @@ public class OneHomeActivity extends Activity {
                 if (right - left < 1) continue;
                 float top = l.getLineTop(i), bottom = l.getLineBottom(i), h = bottom - top;
                 rf.set(ox + left, oy + top + h * 0.2f, ox + right, oy + bottom - h * 0.16f);
-                fill.setColor(0xFF221F1C);
+                fill.setColor(CARD);
                 c.drawRoundRect(rf, rf.height() * 0.22f, rf.height() * 0.22f, fill);
-                fill.setColor(0xFF2E2A26);                                   // a faint top edge, like paper over ink
+                fill.setColor(LINE);                                   // a faint top edge, like paper over ink
                 c.drawRect(rf.left + rf.height() * 0.22f, rf.top, rf.right - rf.height() * 0.22f, rf.top + dp(1), fill);
             }
         }
@@ -935,7 +935,7 @@ public class OneHomeActivity extends Activity {
     private void showMenu() {
         closeDrawer();
         final FrameLayout sheet = new FrameLayout(this);
-        sheet.setBackgroundColor(0xF20E0D0C);
+        sheet.setBackgroundColor((0xF5 << 24) | (BG & 0xFFFFFF));
         sheet.setClickable(true);
         ScrollView sv = new ScrollView(this);
         final LinearLayout c = new LinearLayout(this);
@@ -1141,7 +1141,7 @@ public class OneHomeActivity extends Activity {
 
     private void buildDrawer() {
         drawer = new FrameLayout(this);
-        drawer.setBackgroundColor(0xF20E0D0C);
+        drawer.setBackgroundColor((0xF5 << 24) | (BG & 0xFFFFFF));
         drawer.setClickable(true);
         drawer.setVisibility(View.GONE);
         LinearLayout c = new LinearLayout(this);
