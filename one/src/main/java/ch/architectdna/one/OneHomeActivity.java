@@ -53,8 +53,129 @@ import java.util.Locale;
 public class OneHomeActivity extends Activity {
 
     private static final long STALE = 60 * 60_000L;          // ask "Noch dran?" after an hour away
-    private static final int INK = 0xFFF4F1EC, INK2 = 0xFFA9A39A, INK3 = 0xFF6F6A63,
+    private int INK = 0xFFF4F1EC, INK2 = 0xFFA9A39A, INK3 = 0xFF6F6A63,
         BG = 0xFF0E0D0C, CARD = 0xFF1B1916, LINE = 0xFF2B2824, RUST = 0xFFE0573B;
+    /** Look (Pinterest-style home setups): colours + clock/headline faces. Picked in ⋯ → App → Look. */
+    private boolean lightLook;
+    private Typeface clockFace = Typeface.create("sans-serif-light", Typeface.NORMAL), headFace = Typeface.create("sans-serif-black", Typeface.NORMAL);
+    private float clockSize = 30;
+    static final String[][] LOOKS = {
+        // id, name, bg, card, line, ink, ink2, ink3, accent, light(1/0), clock face, head face, clock size
+        {"midnight", "Midnight", "0E0D0C", "1B1916", "2B2824", "F4F1EC", "A9A39A", "6F6A63", "E0573B", "0", "sans-serif-light", "sans-serif-black", "30"},
+        {"latte", "Latte", "ECE4D8", "F7F2EA", "DCD2C2", "2B2420", "7A6E62", "A89B8C", "9C6B4E", "1", "serif", "serif", "64"},
+        {"academia", "Dark Academia", "1B1712", "26201A", "3A3126", "E9DFC9", "B3A68B", "7D735F", "B08D57", "0", "serif", "serif", "64"},
+        {"matcha", "Matcha", "E3EADB", "F1F5EC", "CCD8C3", "23301F", "5E6E57", "8E9C86", "5A8A4A", "1", "sans-serif-thin", "sans-serif-medium", "72"},
+        {"chrome", "Y2K Chrome", "0A0A12", "16162A", "2A2A48", "F0F0FF", "A9A9D6", "6D6D9E", "C8A2FF", "0", "monospace", "sans-serif-black", "56"},
+        {"cherry", "Cherry", "1A0B0E", "2A1216", "3D1A20", "FCE8EC", "D49BA6", "8E5A64", "FF4D6D", "0", "sans-serif-thin", "serif", "72"},
+    };
+
+    private void applyLook() {
+        String id = prefs.getString("look", "midnight");
+        String[] L0 = LOOKS[0];
+        for (String[] l : LOOKS) if (l[0].equals(id)) L0 = l;
+        BG = 0xFF000000 | Integer.parseInt(L0[2], 16); CARD = 0xFF000000 | Integer.parseInt(L0[3], 16); LINE = 0xFF000000 | Integer.parseInt(L0[4], 16);
+        INK = 0xFF000000 | Integer.parseInt(L0[5], 16); INK2 = 0xFF000000 | Integer.parseInt(L0[6], 16); INK3 = 0xFF000000 | Integer.parseInt(L0[7], 16);
+        RUST = 0xFF000000 | Integer.parseInt(L0[8], 16);
+        lightLook = "1".equals(L0[9]);
+        boolean serifClock = L0[10].equals("serif");
+        clockFace = Typeface.create(L0[10], serifClock ? Typeface.NORMAL : Typeface.NORMAL);
+        headFace = Typeface.create(L0[11], L0[11].equals("serif") ? Typeface.BOLD : Typeface.NORMAL);
+        clockSize = Float.parseFloat(L0[12]);
+    }
+
+    /** Your own photo behind everything, with a scrim in the look's colour so text stays readable. */
+    private void applyPhoto() {
+        String u = prefs.getString("look_photo", "");
+        if (u.isEmpty()) { root.setBackgroundColor(BG); return; }
+        try (java.io.InputStream in = getContentResolver().openInputStream(android.net.Uri.parse(u))) {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = 2;
+            android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeStream(in, null, o);
+            if (bm == null) { root.setBackgroundColor(BG); return; }
+            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), bm) {
+                @Override public void draw(android.graphics.Canvas c) {           // centre-crop
+                    android.graphics.Rect b = getBounds();
+                    float k = Math.max(b.width() / (float) bm.getWidth(), b.height() / (float) bm.getHeight());
+                    float w = bm.getWidth() * k, h = bm.getHeight() * k;
+                    c.drawBitmap(bm, null, new android.graphics.RectF(b.centerX() - w / 2, b.centerY() - h / 2, b.centerX() + w / 2, b.centerY() + h / 2), getPaint());
+                }
+            };
+            android.graphics.drawable.ColorDrawable scrim = new android.graphics.drawable.ColorDrawable((0xA6 << 24) | (BG & 0xFFFFFF));
+            root.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bd, scrim}));
+        } catch (Exception e) { root.setBackgroundColor(BG); }
+    }
+
+    private void barIcons() {
+        if (android.os.Build.VERSION.SDK_INT < 30 || getWindow().getInsetsController() == null) return;
+        int bits = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(lightLook ? bits : 0, bits);
+    }
+
+    /** The look picker: swatches with the clock and a line of the goal in each look. */
+    private void showLooks() {
+        final FrameLayout sheet = new FrameLayout(this);
+        sheet.setBackgroundColor((0xF2 << 24) | (BG & 0xFFFFFF));
+        sheet.setClickable(true);
+        ScrollView sv = new ScrollView(this);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(26), dp(20), dp(40));
+        sv.addView(c);
+        sheet.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(28, INK, headFace); title.setText(L.t("Look"));
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView x = text(26, INK2, Typeface.DEFAULT); x.setText("✕"); x.setPadding(dp(14), dp(4), dp(4), dp(4));
+        x.setOnClickListener(v -> root.removeView(sheet));
+        head.addView(x);
+        c.addView(head);
+        String cur = prefs.getString("look", "midnight");
+        LinearLayout grid = null;
+        for (int i = 0; i < LOOKS.length; i++) {
+            final String[] l = LOOKS[i];
+            if (i % 2 == 0) { grid = new LinearLayout(this); LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2); gl.topMargin = dp(12); c.addView(grid, gl); }
+            int bg = 0xFF000000 | Integer.parseInt(l[2], 16), ink = 0xFF000000 | Integer.parseInt(l[5], 16), acc = 0xFF000000 | Integer.parseInt(l[8], 16);
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setPadding(dp(14), dp(14), dp(14), dp(14));
+            GradientDrawable g = new GradientDrawable(); g.setColor(bg); g.setCornerRadius(dp(18));
+            g.setStroke(dp(l[0].equals(cur) ? 3 : 1), l[0].equals(cur) ? acc : LINE);
+            tile.setBackground(g);
+            TextView ck = new TextView(this); ck.setText("17:00"); ck.setTextColor(ink); ck.setTextSize(30);
+            ck.setTypeface(Typeface.create(l[10], Typeface.NORMAL));
+            TextView gl2 = new TextView(this); gl2.setText(L.t("Mein Ziel")); gl2.setTextColor(ink); gl2.setTextSize(15);
+            gl2.setTypeface(Typeface.create(l[11], l[11].equals("serif") ? Typeface.BOLD : Typeface.NORMAL));
+            View dot = new View(this); GradientDrawable dg = new GradientDrawable(); dg.setColor(acc); dg.setCornerRadius(dp(3)); dot.setBackground(dg);
+            TextView nm = new TextView(this); nm.setText(l[1]); nm.setTextColor((0xAA << 24) | (ink & 0xFFFFFF)); nm.setTextSize(11);
+            nm.setTypeface(Typeface.create("monospace", Typeface.BOLD)); nm.setLetterSpacing(0.12f);
+            tile.addView(ck); tile.addView(gl2);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(28), dp(5)); dl.topMargin = dp(8); dl.bottomMargin = dp(8);
+            tile.addView(dot, dl); tile.addView(nm);
+            tile.setOnClickListener(v -> { confirm(v); prefs.edit().putString("look", l[0]).apply(); recreate(); });
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+            tl.setMargins(i % 2 == 0 ? 0 : dp(6), 0, i % 2 == 0 ? dp(6) : 0, 0);
+            grid.addView(tile, tl);
+        }
+        c.addView(section(L.t("Hintergrund")));
+        c.addView(linkRow("🖼", L.t("Eigenes Foto"), L.t("Ein Bild aus der Galerie, abgedunkelt im Look"), v -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 77);
+            } catch (Exception e) { Toast.makeText(this, L.t("Keine Galerie gefunden."), Toast.LENGTH_SHORT).show(); }
+        }));
+        if (!prefs.getString("look_photo", "").isEmpty())
+            c.addView(linkRow("✕", L.t("Foto entfernen"), L.t("Zurück zur Farbe des Looks"), v -> { prefs.edit().remove("look_photo").apply(); recreate(); }));
+        root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 77 && res == RESULT_OK && data != null && data.getData() != null) {
+            try { getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
+            prefs.edit().putString("look_photo", data.getData().toString()).apply();
+            recreate();
+        }
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -105,6 +226,7 @@ public class OneHomeActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("home", MODE_PRIVATE);
+        applyLook();
         if (!awayTracked) { awayTracked = true; Purpose.track(getApplication()); }   // check in when you leave ARC One
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
@@ -126,7 +248,7 @@ public class OneHomeActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout tc = new LinearLayout(this); tc.setOrientation(LinearLayout.VERTICAL);
-        clock = text(30, INK, Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clock = text(clockSize, INK, clockFace);
         date = text(13, INK3, Typeface.DEFAULT);
         tc.addView(clock); tc.addView(date);
         top.addView(tc, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -172,7 +294,7 @@ public class OneHomeActivity extends Activity {
         label.setLetterSpacing(0.2f);
         mid.addView(label);
 
-        intent = text(40, INK, Typeface.create("sans-serif-black", Typeface.NORMAL));
+        intent = text(40, INK, headFace);
         intent.setLetterSpacing(-0.03f);
         intent.setLineSpacing(0, 0.98f);
         intent.setAutoSizeTextTypeUniformWithConfiguration(24, 58, 2, TypedValue.COMPLEX_UNIT_SP);   // a long goal shrinks instead of shouting over 4 lines
@@ -327,6 +449,8 @@ public class OneHomeActivity extends Activity {
         col.setOnTouchListener((v, e) -> gd.onTouchEvent(e));
 
         setContentView(root, new ViewGroup.LayoutParams(-1, -1));
+        applyPhoto();
+        barIcons();
         updater = new SelfUpdater(this, "one-v", (txt, need) -> {
             updText = txt;
             if (upd != null) upd.setVisibility(need ? View.VISIBLE : View.GONE);
@@ -913,6 +1037,7 @@ public class OneHomeActivity extends Activity {
 
         // 4) the app itself
         c.addView(section(L.t("App")));
+        c.addView(linkRow("🎨", L.t("Look"), L.t("Farben, Schrift, grosse Uhr, eigenes Foto"), v -> { closeSheet.run(); showLooks(); }));
         c.addView(linkRow("⟳", L.t("Nach Updates suchen"), "ARC One 0." + (updater == null ? "" : updater.current())
             + (updText.isEmpty() ? "" : " · " + updText), v -> {
             closeSheet.run();
