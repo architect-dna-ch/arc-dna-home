@@ -25,20 +25,24 @@ final class Purpose {
     private static final int NOTE = 61;
     static final long NUDGE_MS = 4 * 60_000L;
     /** The apps where a quick look turns into a detour. */
-    static final String[] RABBIT_HOLES = {
-        "com.android.chrome", "com.android.settings", "com.google.android.youtube", "com.instagram.android",
-        "com.zhiliaoapp.musically", "com.reddit.frontpage", "com.twitter.android", "com.facebook.katana",
-        "org.mozilla.firefox", "com.brave.browser", "com.microsoft.emmx", "com.sec.android.app.sbrowser",
-        "com.google.android.googlequicksearchbox", "com.android.vending", "com.snapchat.android", "com.linkedin.android",
+    static final String[] RABBIT_HOLES = {       // feeds only: browsers, settings, search and the store are tools, not detours
+        "com.google.android.youtube", "com.instagram.android", "com.zhiliaoapp.musically", "com.reddit.frontpage",
+        "com.twitter.android", "com.facebook.katana", "com.snapchat.android",
     };
 
     private Purpose() { }
 
     static boolean guarded(Context c, String pkg) {
         if (!prefs(c).getBoolean("purpose_on", true)) return false;
-        for (String p : RABBIT_HOLES) if (p.equals(pkg)) return true;
+        for (String p : RABBIT_HOLES) if (p.equals(pkg)) {
+            // asked for this app in the last 10 minutes: don't ask again
+            long last = prefs(c).getLong("purpose_asked_" + pkg, 0);
+            return System.currentTimeMillis() - last > 10 * 60_000L;
+        }
         return false;
     }
+
+    static void asked(Context c, String pkg) { prefs(c).edit().putLong("purpose_asked_" + pkg, System.currentTimeMillis()).apply(); }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("home", Context.MODE_PRIVATE); }
 

@@ -1122,46 +1122,92 @@ public class OneHomeActivity extends Activity {
         open(a);
     }
 
-    /** Before a rabbit-hole app: what for? One line, a recent one, or "nur kurz". Never blocks. */
+    /** Before a feed app: what for? A slim sheet from the bottom in ARC One's own look. One tap on a recent
+     *  purpose or "Nur kurz" opens the app; typing is optional (no keyboard forced up). Never blocks. */
     private void askPurpose(final App a) {
-        LinearLayout f = new LinearLayout(this);
-        f.setOrientation(LinearLayout.VERTICAL);
-        f.setPadding(dp(22), dp(8), dp(22), 0);
-        final EditText in = new EditText(this);
-        in.setHint(L.t("z. B. Zugverbindung nach Thun nachschauen"));
-        in.setSingleLine(true);
-        f.addView(in);
-        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        Purpose.asked(this, a.pkg);
+        final FrameLayout dim = new FrameLayout(this);
+        dim.setBackgroundColor(0x99000000);
+        final LinearLayout s = new LinearLayout(this);
+        s.setOrientation(LinearLayout.VERTICAL);
+        s.setPadding(dp(22), dp(22), dp(22), dp(26));
+        GradientDrawable sb = new GradientDrawable(); sb.setColor(CARD); sb.setCornerRadii(new float[]{dp(22), dp(22), dp(22), dp(22), 0, 0, 0, 0});
+        s.setBackground(sb);
+        s.setClickable(true);
+        final Runnable close = () -> { hideKeyboard(s); root.removeView(dim); };
+        dim.setOnClickListener(v -> close.run());
+        final java.util.function.Consumer<String> go = why -> { close.run(); Purpose.begin(this, why, a.label); open(a); };
+
+        TextView t = text(22, INK, Typeface.create("sans-serif-black", Typeface.NORMAL));
+        t.setText(L.t("Wozu ") + a.label + "?");
+        s.addView(t);
+
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.VERTICAL);
         for (final String r : Purpose.recent(this)) {
-            TextView t = text(14, INK2, Typeface.DEFAULT);
-            t.setText("↺  " + r);
-            t.setPadding(0, dp(10), 0, dp(4));
-            t.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); Purpose.begin(this, r, a.label); open(a); });
-            f.addView(t);
+            TextView c = pill("↺  " + r, BG, INK2);
+            c.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            c.setSingleLine(true);
+            c.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            c.setOnClickListener(v -> { tick(v); go.accept(r); });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2); cl.topMargin = dp(8);
+            chips.addView(c, cl);
         }
-        dlg[0] = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(L.t("Wozu öffnest du ") + a.label + "?")
-            .setView(f)
-            .setPositiveButton(L.t("Los"), (d, w) -> { Purpose.begin(this, in.getText().toString(), a.label); open(a); })
-            .setNeutralButton(L.t("Nur kurz"), (d, w) -> { Purpose.begin(this, "", a.label); open(a); })
-            .setNegativeButton(L.t("Doch nicht"), null)
-            .create();
-        dlg[0].setOnShowListener(d -> { in.requestFocus(); dlg[0].getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE); });
-        in.setOnEditorActionListener((v, id, e) -> { dlg[0].getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); return true; });
-        dlg[0].show();
+        s.addView(chips);
+
+        final EditText in = new EditText(this);
+        in.setHint(L.t("Oder kurz schreiben …"));
+        in.setTextColor(INK); in.setHintTextColor(INK3);
+        in.setSingleLine(true);
+        in.setImeOptions(EditorInfo.IME_ACTION_GO);
+        in.setOnEditorActionListener((v, id, e) -> { go.accept(in.getText().toString().trim()); return true; });
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2); il.topMargin = dp(10);
+        s.addView(in, il);
+
+        LinearLayout row = new LinearLayout(this);
+        TextView quick = pill(L.t("Nur kurz →"), INK, BG);
+        quick.setOnClickListener(v -> { tick(v); go.accept(in.getText().toString().trim()); });
+        TextView no = pill(L.t("Doch nicht"), CARD, INK2);
+        no.setOnClickListener(v -> { tick(v); close.run(); });
+        row.addView(no, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams ql = new LinearLayout.LayoutParams(0, -2, 1.4f); ql.leftMargin = dp(10);
+        row.addView(quick, ql);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2); rl.topMargin = dp(16);
+        s.addView(row, rl);
+
+        dim.addView(s, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        root.addView(dim, new FrameLayout.LayoutParams(-1, -1));
+        s.setTranslationY(dp(300));
+        s.animate().translationY(0).setDuration(180).start();
     }
 
-    /** Back on the home screen with a purpose still open: did you get it? */
+    /** Back home with a purpose still open (and at least 3 min later): one slim line, not a dialog. */
+    private View purposeBar;
     private void checkPurpose() {
+        if (purposeBar != null) { root.removeView(purposeBar); purposeBar = null; }
         String p = Purpose.current(this);
-        if (p.isEmpty() || now() - Purpose.since(this) < 20_000) return;
-        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(L.t("Erledigt?"))
-            .setMessage(L.t("Du wolltest: ") + p + "\n" + L.t("seit ") + ago(now() - Purpose.since(this)))
-            .setPositiveButton(L.t("Ja ✓"), (d, w) -> Purpose.end(this))
-            .setNegativeButton(L.t("Noch nicht"), null)
-            .setNeutralButton(L.t("Vergessen, egal"), (d, w) -> Purpose.end(this, "vergessen"))
-            .show();
+        if (p.isEmpty() || now() - Purpose.since(this) < 3 * 60_000L) return;
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16), dp(10), dp(10), dp(10));
+        GradientDrawable bb = new GradientDrawable(); bb.setColor(CARD); bb.setCornerRadius(dp(16)); bb.setStroke(dp(1), LINE);
+        bar.setBackground(bb);
+        TextView q = text(13, INK2, Typeface.DEFAULT);
+        q.setText(L.t("Erledigt? ") + p);
+        q.setSingleLine(true); q.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(q, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView yes = pill(L.t("Ja ✓"), INK, BG);
+        TextView no = pill("✕", CARD, INK3);
+        final View[] me = {bar};
+        yes.setOnClickListener(v -> { confirm(v); Purpose.end(this); root.removeView(me[0]); purposeBar = null; });
+        no.setOnClickListener(v -> { tick(v); Purpose.end(this, "vergessen"); root.removeView(me[0]); purposeBar = null; });
+        bar.addView(yes);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2); nl.leftMargin = dp(6);
+        bar.addView(no, nl);
+        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        fl.setMargins(dp(16), dp(86), dp(16), 0);
+        root.addView(bar, fl);
+        purposeBar = bar;
     }
 
     private void open(App a) {
