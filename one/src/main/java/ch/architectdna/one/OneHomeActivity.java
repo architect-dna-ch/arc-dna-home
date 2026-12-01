@@ -85,6 +85,12 @@ public class OneHomeActivity extends Activity {
 
     /** Your own photo behind everything, with a scrim in the look's colour so text stays readable. */
     private void applyPhoto() {
+        if (prefs.getBoolean("look_wall", false)) {       // your phone's own wallpaper behind ARC One (Launcher 6)
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            root.setBackgroundColor((0x8C << 24) | (BG & 0xFFFFFF));
+            return;
+        }
         String u = prefs.getString("look_photo", "");
         if (u.isEmpty()) { root.setBackgroundColor(BG); return; }
         try (java.io.InputStream in = getContentResolver().openInputStream(android.net.Uri.parse(u))) {
@@ -158,6 +164,10 @@ public class OneHomeActivity extends Activity {
             grid.addView(tile, tl);
         }
         c.addView(section(L.t("Hintergrund")));
+        c.addView(linkRow("📱", prefs.getBoolean("look_wall", false) ? L.t("Handy-Hintergrund: an") : L.t("Handy-Hintergrund verwenden"),
+            L.t("Dein normales Hintergrundbild, abgedunkelt im Look"), v -> {
+            prefs.edit().putBoolean("look_wall", !prefs.getBoolean("look_wall", false)).remove("look_photo").apply(); recreate();
+        }));
         c.addView(linkRow("🖼", L.t("Eigenes Foto"), L.t("Ein Bild aus der Galerie, abgedunkelt im Look"), v -> {
             try {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 77);
@@ -172,7 +182,7 @@ public class OneHomeActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == 77 && res == RESULT_OK && data != null && data.getData() != null) {
             try { getContentResolver().takePersistableUriPermission(data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { }
-            prefs.edit().putString("look_photo", data.getData().toString()).apply();
+            prefs.edit().putString("look_photo", data.getData().toString()).putBoolean("look_wall", false).apply();
             recreate();
         }
     }
@@ -188,6 +198,9 @@ public class OneHomeActivity extends Activity {
     private FrameLayout drawer;
     private EditText search;
     private LinearLayout appList;
+    private LinearLayout dockRow;
+    private int pickSlot = -1;                 // choosing an app for a dock slot (Launcher 6)
+    private View dayBar;
     private final List<App> apps = new ArrayList<>();
     private SelfUpdater updater;
     private TextView upd;
@@ -251,6 +264,18 @@ public class OneHomeActivity extends Activity {
         clock = text(clockSize, INK, clockFace);
         date = text(13, INK3, Typeface.DEFAULT);
         tc.addView(clock); tc.addView(date);
+        dayBar = new View(this) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                java.util.Calendar k = java.util.Calendar.getInstance();
+                float f = (k.get(java.util.Calendar.HOUR_OF_DAY) * 60 + k.get(java.util.Calendar.MINUTE)) / 1440f;
+                float h = getHeight(), w = getWidth();
+                p.setColor(LINE); c.drawRoundRect(0, 0, w, h, h / 2, h / 2, p);
+                p.setColor(RUST); c.drawRoundRect(0, 0, Math.max(h, w * f), h, h / 2, h / 2, p);
+            }
+        };
+        LinearLayout.LayoutParams dbl = new LinearLayout.LayoutParams(dp(120), dp(3)); dbl.topMargin = dp(8);
+        tc.addView(dayBar, dbl);
         top.addView(tc, new LinearLayout.LayoutParams(0, -2, 1f));
         // voice indicator: a small dot + "ARC" when listening; it lights up rust when it hears its name
         mic = text(11, INK3, Typeface.create("monospace", Typeface.BOLD));
@@ -415,6 +440,12 @@ public class OneHomeActivity extends Activity {
         LinearLayout.LayoutParams m1l = new LinearLayout.LayoutParams(-1, -2); m1l.bottomMargin = dp(10);
         col.addView(m1, m1l);
 
+        // dock: four apps, always in the same place (Statistik / Launcher 6). Empty slots show what you
+        // usually open at this hour, faint; long-press any slot to choose your own.
+        dockRow = new LinearLayout(this);
+        LinearLayout.LayoutParams dkl = new LinearLayout.LayoutParams(-1, -2); dkl.bottomMargin = dp(6);
+        col.addView(dockRow, dkl);
+
         // bottom: achieved count + the one way to everything else
         bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
@@ -443,6 +474,7 @@ public class OneHomeActivity extends Activity {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onFling(MotionEvent a, MotionEvent e, float vx, float vy) {
                 if (vy < -900 && Math.abs(vy) > Math.abs(vx)) { openDrawer(); return true; }
+                if (vy > 900 && Math.abs(vy) > Math.abs(vx)) { expandNotifications(); return true; }
                 return false;
             }
         });
@@ -597,6 +629,8 @@ public class OneHomeActivity extends Activity {
         renderSince();
         finishBtn.setVisibility(has && checkIn.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);   // check-in has its own
         renderMusicOne();
+        renderDock();
+        if (dayBar != null) dayBar.invalidate();
     }
 
     private void renderMusicOne() {
@@ -1164,10 +1198,7 @@ public class OneHomeActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { fillApps(); }
             @Override public void afterTextChanged(Editable s) { }
         });
-        search.setOnEditorActionListener((v, id, e) -> {            // Enter opens the first match
-            if (appList.getChildCount() > 0) appList.getChildAt(0).performClick();
-            return true;
-        });
+        search.setOnEditorActionListener((v, id, e) -> { searchEnter(); return true; });   // Enter: first match, else web
         c.addView(search, new LinearLayout.LayoutParams(-1, -2));
 
         ScrollView sv = new ScrollView(this);
@@ -1191,6 +1222,7 @@ public class OneHomeActivity extends Activity {
     }
 
     private void closeDrawer() {
+        pickSlot = -1;
         if (drawer == null || drawer.getVisibility() != View.VISIBLE) return;
         hideKeyboard(search);
         drawer.setVisibility(View.GONE);
@@ -1211,15 +1243,118 @@ public class OneHomeActivity extends Activity {
             }
         } catch (Exception ignored) { }
         Collections.sort(out, (x, y) -> x.label.compareToIgnoreCase(y.label));
-        main.post(() -> { apps.clear(); apps.addAll(out); appsLoadedAt = now(); if (drawer.getVisibility() == View.VISIBLE) fillApps(); });
+        main.post(() -> { apps.clear(); apps.addAll(out); appsLoadedAt = now(); renderDock(); if (drawer.getVisibility() == View.VISIBLE) fillApps(); });
+    }
+
+    private int hourBucket() { return java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) / 3; }
+
+    private String key(App a) { return a.pkg + "/" + a.cls; }
+
+    /** What you open at this time of day (Statistik): this 3-hour window counts triple, all-time once. */
+    private List<App> suggested(int n) {
+        final int hb = hourBucket();
+        List<App> out = new ArrayList<>();
+        for (App a : apps) if (prefs.getInt("n_" + key(a), 0) > 0) out.add(a);
+        Collections.sort(out, (x, y) -> Integer.compare(
+            prefs.getInt("u_" + key(y) + "_" + hb, 0) * 3 + prefs.getInt("n_" + key(y), 0),
+            prefs.getInt("u_" + key(x) + "_" + hb, 0) * 3 + prefs.getInt("n_" + key(x), 0)));
+        return out.size() > n ? out.subList(0, n) : out;
+    }
+
+    private App byKey(String k) {
+        if (k == null || k.isEmpty()) return null;
+        for (App a : apps) if (key(a).equals(k)) return a;
+        return null;
+    }
+
+    private void renderDock() {
+        if (dockRow == null) return;
+        dockRow.removeAllViews();
+        List<App> sug = suggested(8);
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (int i = 0; i < 4; i++) used.add(prefs.getString("dock" + i, ""));
+        int si = 0;
+        for (int i = 0; i < 4; i++) {
+            final int slot = i;
+            App a = byKey(prefs.getString("dock" + i, ""));
+            boolean guess = false;
+            if (a == null) {                                   // empty slot: a faint suggestion for this hour
+                while (si < sug.size() && used.contains(key(sug.get(si)))) si++;
+                if (si < sug.size()) { a = sug.get(si++); guess = true; used.add(key(a)); }
+            }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(0, dp(6), 0, dp(6));
+            ImageView iv = new ImageView(this);
+            cell.addView(iv, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            TextView t = text(11, INK2, Typeface.DEFAULT);
+            t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(2), dp(4), dp(2), 0);
+            cell.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            if (a != null) {
+                final App fa = a;
+                if (a.icon != null) iv.setImageDrawable(a.icon);
+                t.setText(a.label);
+                if (guess) cell.setAlpha(0.55f);
+                cell.setOnClickListener(v -> { tick(v); launch(fa); });
+            } else {
+                GradientDrawable ph = new GradientDrawable(); ph.setShape(GradientDrawable.OVAL); ph.setStroke(dp(1.5f), LINE);
+                iv.setBackground(ph);
+                t.setText("+");
+                cell.setOnClickListener(v -> { tick(v); pickFor(slot); });
+            }
+            cell.setOnLongClickListener(v -> { confirm(v); pickFor(slot); return true; });
+            dockRow.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+    }
+
+    private void pickFor(int slot) {
+        pickSlot = slot;
+        openDrawer();
+        Toast.makeText(this, L.t("App für das Dock wählen"), Toast.LENGTH_SHORT).show();
+    }
+
+    private List<App> matches(String q) {
+        List<App> out = new ArrayList<>();
+        if (q.isEmpty()) { out.addAll(apps); return out; }
+        for (App a : apps) if (a.label.toLowerCase(Locale.ROOT).startsWith(q)) out.add(a);     // starts-with first
+        for (App a : apps) { String l = a.label.toLowerCase(Locale.ROOT); if (!l.startsWith(q) && l.contains(q)) out.add(a); }
+        return out;
     }
 
     private void fillApps() {
         appList.removeAllViews();
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty() && pickSlot < 0) {
+            List<App> top = suggested(5);
+            if (!top.isEmpty()) {
+                appList.addView(section(L.t("Jetzt oft")));
+                LinearLayout r = new LinearLayout(this);
+                for (final App a : top) {
+                    LinearLayout c = new LinearLayout(this);
+                    c.setOrientation(LinearLayout.VERTICAL);
+                    c.setGravity(Gravity.CENTER);
+                    c.setPadding(0, dp(6), 0, dp(6));
+                    ImageView ic = new ImageView(this);
+                    if (a.icon != null) ic.setImageDrawable(a.icon);
+                    c.addView(ic, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    TextView t = text(11, INK2, Typeface.DEFAULT);
+                    t.setText(a.label); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
+                    t.setPadding(dp(2), dp(4), dp(2), 0);
+                    c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+                    c.setOnClickListener(v -> { tick(v); choose(a); });
+                    r.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+                }
+                appList.addView(r);
+                appList.addView(section(L.t("Alle Apps")));
+            }
+        }
+        List<App> m = matches(q);
         int shown = 0;
-        for (final App a : apps) {
-            if (!q.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(q)) continue;
+        for (final App a : m) {
+            final LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(6), dp(10), dp(6), dp(10));
@@ -1230,16 +1365,81 @@ public class OneHomeActivity extends Activity {
             t.setText(a.label);
             t.setPadding(dp(14), 0, 0, 0);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.setOnClickListener(v -> launch(a));
-            appList.addView(row);
-            if (++shown >= 60) break;
+            row.setOnClickListener(v -> choose(a));
+            row.setOnLongClickListener(v -> { appActions(a, box); return true; });
+            box.addView(row);
+            appList.addView(box);
+            if (++shown >= 80) break;
         }
         if (shown == 0) {
             TextView e = text(14, INK3, Typeface.DEFAULT);
-            e.setText(apps.isEmpty() ? L.t("Apps laden …") : L.t("Keine App gefunden."));
+            e.setText(apps.isEmpty() ? L.t("Apps laden …") : L.t("Keine App gefunden. Enter = im Web suchen"));
             e.setPadding(dp(6), dp(16), 0, 0);
             appList.addView(e);
         }
+    }
+
+    /** Enter in the search: the first match, or a web search when nothing matches. */
+    private void searchEnter() {
+        String q = search.getText().toString().trim();
+        List<App> m = matches(q.toLowerCase(Locale.ROOT));
+        if (!m.isEmpty()) { choose(m.get(0)); return; }
+        if (q.isEmpty()) return;
+        try { startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); closeDrawer(); }
+        catch (Exception e) { Toast.makeText(this, L.t("Keine Suche verfügbar."), Toast.LENGTH_SHORT).show(); }
+    }
+
+    private void choose(App a) {
+        if (pickSlot >= 0) {
+            prefs.edit().putString("dock" + pickSlot, key(a)).apply();
+            pickSlot = -1;
+            renderDock();
+            closeDrawer();
+            return;
+        }
+        launch(a);
+    }
+
+    /** Long-press an app: three plain actions right under it, no dialog (Launcher 6). */
+    private void appActions(App a, LinearLayout host) {
+        host.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        if (host.getTag() != null) { host.removeView((View) host.getTag()); host.setTag(null); return; }
+        final LinearLayout acts = new LinearLayout(this);
+        acts.setPadding(dp(6), 0, dp(6), dp(10));
+        String[][] ls = {{L.t("Ins Dock"), "dock"}, {L.t("App-Info"), "info"}, {L.t("Löschen"), "del"}};
+        for (final String[] l : ls) {
+            TextView b = pill(l[0], CARD, INK);
+            b.setSingleLine(true);
+            b.setOnClickListener(v -> {
+                tick(v);
+                if (l[1].equals("dock")) {
+                    int free = 0;
+                    for (int i = 0; i < 4; i++) if (prefs.getString("dock" + i, "").isEmpty()) { free = i; break; }
+                    prefs.edit().putString("dock" + free, key(a)).apply();
+                    renderDock();
+                    Toast.makeText(this, a.label + L.t(" ist jetzt im Dock"), Toast.LENGTH_SHORT).show();
+                } else {
+                    try {
+                        startActivity((l[1].equals("info")
+                            ? new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg))
+                            : new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + a.pkg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception ignored) { }
+                }
+                host.removeView(acts); host.setTag(null);
+            });
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, -2, 1f); bl.rightMargin = dp(6);
+            acts.addView(b, bl);
+        }
+        host.addView(acts);
+        host.setTag(acts);
+    }
+
+    @SuppressWarnings({"WrongConstant"})
+    private void expandNotifications() {
+        try {
+            Object sb = getSystemService("statusbar");
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb);
+        } catch (Exception ignored) { }
     }
 
     private void launch(App a) {
@@ -1336,6 +1536,9 @@ public class OneHomeActivity extends Activity {
     }
 
     private void open(App a) {
+        String k = key(a);
+        prefs.edit().putInt("n_" + k, prefs.getInt("n_" + k, 0) + 1)
+            .putInt("u_" + k + "_" + hourBucket(), prefs.getInt("u_" + k + "_" + hourBucket(), 0) + 1).apply();
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(a.pkg, a.cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
