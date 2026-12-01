@@ -67,6 +67,7 @@ public class OneHomeActivity extends Activity {
         {"matcha", "Matcha", "E3EADB", "F1F5EC", "CCD8C3", "23301F", "5E6E57", "8E9C86", "5A8A4A", "1", "sans-serif-thin", "sans-serif-medium", "72"},
         {"chrome", "Y2K Chrome", "0A0A12", "16162A", "2A2A48", "F0F0FF", "A9A9D6", "6D6D9E", "C8A2FF", "0", "monospace", "sans-serif-black", "56"},
         {"cherry", "Cherry", "1A0B0E", "2A1216", "3D1A20", "FCE8EC", "D49BA6", "8E5A64", "FF4D6D", "0", "sans-serif-thin", "serif", "72"},
+        {"bubblegum", "Bubblegum", "FF9ED8", "FFC6EA", "FF7CCB", "1A1033", "4E2466", "7E4E92", "7B2FF7", "1", "sans-serif-black", "sans-serif-black", "72"},
     };
 
     private void applyLook() {
@@ -201,6 +202,9 @@ public class OneHomeActivity extends Activity {
     private LinearLayout dockRow;
     private int pickSlot = -1;                 // choosing an app for a dock slot (Launcher 6)
     private View dayBar;
+    private LinearLayout starsRow;
+    /** Daily stars: four small things, one tap each. Resets every morning. */
+    static final String[][] STARS = {{"💧", "Wasser"}, {"🍽", "Gegessen"}, {"🥊", "Bewegt"}, {"📚", "Gelernt"}};
     private final List<App> apps = new ArrayList<>();
     private SelfUpdater updater;
     private TextView upd;
@@ -440,6 +444,11 @@ public class OneHomeActivity extends Activity {
         LinearLayout.LayoutParams m1l = new LinearLayout.LayoutParams(-1, -2); m1l.bottomMargin = dp(10);
         col.addView(m1, m1l);
 
+        // daily stars: water, food, movement, learning — tap = ⭐ (the small things count)
+        starsRow = new LinearLayout(this);
+        LinearLayout.LayoutParams srl = new LinearLayout.LayoutParams(-1, -2); srl.bottomMargin = dp(10);
+        col.addView(starsRow, col.indexOfChild(m1), srl);
+
         // dock: four apps, always in the same place (Statistik / Launcher 6). Empty slots show what you
         // usually open at this hour, faint; long-press any slot to choose your own.
         dockRow = new LinearLayout(this);
@@ -630,7 +639,39 @@ public class OneHomeActivity extends Activity {
         finishBtn.setVisibility(has && checkIn.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);   // check-in has its own
         renderMusicOne();
         renderDock();
+        renderStars();
         if (dayBar != null) dayBar.invalidate();
+    }
+
+    private String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new java.util.Date()); }
+
+    private void renderStars() {
+        if (starsRow == null) return;
+        starsRow.removeAllViews();
+        if (!prefs.getBoolean("stars_on", true)) { starsRow.setVisibility(View.GONE); return; }
+        starsRow.setVisibility(View.VISIBLE);
+        if (!today().equals(prefs.getString("stars_day", ""))) prefs.edit().putString("stars_day", today()).putInt("stars_mask", 0).apply();
+        final int mask = prefs.getInt("stars_mask", 0);
+        for (int i = 0; i < STARS.length; i++) {
+            final int bit = 1 << i;
+            boolean on = (mask & bit) != 0;
+            TextView c = pill((on ? "⭐ " : STARS[i][0] + " ") + L.t(STARS[i][1]), on ? RUST : CARD, on ? 0xFFFFFFFF : INK2);
+            c.setTextSize(12);
+            c.setSingleLine(true);
+            c.setPadding(dp(4), dp(9), dp(4), dp(9));
+            c.setOnClickListener(v -> {
+                int m = prefs.getInt("stars_mask", 0) ^ bit;
+                boolean nowOn = (m & bit) != 0;
+                prefs.edit().putInt("stars_mask", m).putInt("stars_total", prefs.getInt("stars_total", 0) + (nowOn ? 1 : -1)).apply();
+                confirm(v);
+                v.animate().scaleX(1.15f).scaleY(1.15f).setDuration(90).withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
+                if (m == (1 << STARS.length) - 1) Toast.makeText(this, L.t("Alle Sterne heute! 🎉"), Toast.LENGTH_SHORT).show();
+                main.postDelayed(this::renderStars, 220);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            starsRow.addView(c, lp);
+        }
     }
 
     private void renderMusicOne() {
@@ -1021,6 +1062,8 @@ public class OneHomeActivity extends Activity {
 
         // 2) switches: one row each, with what it does and a real on/off
         c.addView(section(L.t("Helfer")));
+        c.addView(toggleRow("⭐", L.t("Tages-Sterne"), L.t("Wasser, Essen, Bewegung, Lernen: ein Tipp pro Tag"),
+            prefs.getBoolean("stars_on", true), on -> { prefs.edit().putBoolean("stars_on", on).apply(); renderStars(); }));
         c.addView(toggleRow("🔒", L.t("Privat-Modus"), L.t("Ziel verdeckt – für Tram & Bus"), isPrivate(), on -> setPrivate(on)));
         c.addView(toggleRow("🚋", L.t("Automatisch privat"), L.t("Verdeckt dein Ziel, sobald du fährst (GPS, nur wenn sichtbar)"),
             autoPrivate(), on -> setAutoPrivate(on)));
