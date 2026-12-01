@@ -828,6 +828,10 @@
                 android:resource="@xml/sticker_wallpaper" />
         </service>
         <activity
+            android:name=".StickerStudioActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
             android:name=".StarkActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
