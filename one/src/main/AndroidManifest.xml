@@ -41,6 +41,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- Launcher Nr. 5: pick it under Settings → Apps → Default apps → Home app. -->
         <!-- Siesta 90: wakes you over the lock screen, gently -->
+        <activity android:name=".IchActivity" android:exported="false" android:label="Wer ich bin" android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".SiestaWakeActivity"
             android:excludeFromRecents="true"

@@ -1037,6 +1037,7 @@ public class OneHomeActivity extends Activity {
             {"⚖️", L.t("Aufwand & Wirkung"), "effort"}, {"✅", L.t("Wie die meisten"), "norm"},
             {"🗓", L.t("Wozu-Journal"), "journal"}, {"🧠", L.t("Atmen"), "calm"},
             {"🛡", L.t("Stark · Hilfe"), "stark"}, {"🎓", L.t("Schule"), "schule"},
+            {"🪞", L.t("Wer ich bin"), "ich"}, {"⭐", L.t("Tages-Sterne"), "stars"},
         };
         LinearLayout grid = null;
         for (int i = 0; i < tools.length; i++) {
@@ -1046,6 +1047,8 @@ public class OneHomeActivity extends Activity {
                 closeSheet.run();
                 if (id.equals("calm")) { openCalm(); return; }
                 if (id.equals("journal")) { startActivity(new Intent(this, JournalActivity.class)); return; }
+                if (id.equals("ich")) { startActivity(new Intent(this, IchActivity.class)); return; }
+                if (id.equals("stars")) { prefs.edit().putBoolean("stars_on", !prefs.getBoolean("stars_on", true)).apply(); render(); return; }
                 if (id.equals("stark") || id.equals("schule")) {     // web tools of the ARC family
                     try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://architect-dna.ch/" + id))); }
                     catch (RuntimeException ignored) { }

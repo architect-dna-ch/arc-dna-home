@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Wer ich bin</title>
+<meta name="description" content="Wer ich war, wer ich heute bin, wer ich sein könnte – und welche Rollen ich ablege.">
+
+
+<style>
+/* Layout: four shelves you move your roles between — war ich · bin ich · könnte ich sein · lege ich ab.
+   Picking a future role turns it into one small step for this week. Everything stays on the phone. */
+:root{
+  --bg:#F4F1FA; --card:#FFFFFF; --ink:#1E1A2B; --ink2:#5D5870; --ink3:#9893A8; --line:#E3DEEE;
+  --past:#8E8AA3; --now:#2D6CDF; --could:#E0573B; --drop:#6B6B6B;
+  --display:'Fraunces',Georgia,serif; --body:'Inter',-apple-system,'Segoe UI',sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#131119;--card:#1D1A26;--ink:#F1EEF8;--ink2:#ADA8BF;--ink3:#7A748E;--line:#2C2838;--past:#8F8AA6;--now:#6E9BFF;--could:#FF7A5C;--drop:#8A8A8A;color-scheme:dark}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font:16px/1.55 var(--body);-webkit-font-smoothing:antialiased}
+.wrap{max-width:720px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-block:28px 80px}
+h1{font:900 clamp(40px,11vw,68px)/.95 var(--display);letter-spacing:-.03em;text-wrap:balance}
+h1 em{font-style:italic;color:var(--could)}
+.lead{color:var(--ink2);margin-top:12px;max-width:52ch}
+.add{display:flex;gap:8px;margin-top:24px}
+.add input{flex:1;min-width:0;font:16px var(--body);padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);outline:none}
+.add input:focus{border-color:var(--now)}
+.add button,.btn{font:700 15px var(--body);border:0;border-radius:12px;padding:0 18px;min-height:48px;background:var(--ink);color:var(--bg);cursor:pointer}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.sugg button{font:500 13px var(--body);border:1px dashed var(--line);background:transparent;color:var(--ink2);border-radius:999px;padding:6px 11px;cursor:pointer}
+.shelf{margin-top:26px}
+.shelf header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.shelf header p{flex-basis:100%}
+.shelf h2{font:800 24px var(--display);letter-spacing:-.01em}
+.shelf p{color:var(--ink3);font-size:13px}
+.zone{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;min-height:52px;padding:10px;border-radius:14px;border:1.5px dashed var(--line);background:color-mix(in srgb,var(--card) 50%,transparent)}
+.zone:empty::after{content:attr(data-empty);color:var(--ink3);font-size:13px;align-self:center}
+.role{font:700 15px var(--body);padding:9px 14px;border-radius:999px;background:var(--card);border:2px solid currentColor;cursor:pointer;user-select:none;touch-action:manipulation}
+.role.sel{box-shadow:0 0 0 3px var(--ink);}
+#past .role{color:var(--past)} #now .role{color:var(--now)} #could .role{color:var(--could)} #drop .role{color:var(--drop);text-decoration:line-through}
+.move{position:sticky;bottom:12px;display:none;gap:6px;flex-wrap:wrap;background:var(--ink);color:var(--bg);padding:10px;border-radius:16px;margin-top:16px;z-index:5}
+.move.on{display:flex}
+.move b{flex-basis:100%;font-size:13px;opacity:.8;padding:0 4px}
+.move button{flex:1;min-width:120px;font:700 13px var(--body);border:0;border-radius:10px;padding:10px 8px;cursor:pointer;color:#fff}
+.m-past{background:var(--past)}.m-now{background:var(--now)}.m-could{background:var(--could)}.m-drop{background:var(--drop)}.m-del{background:transparent;border:1px solid rgba(255,255,255,.4)!important}
+.steps{margin-top:30px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+.steps h2{font:800 26px var(--display)}
+.step{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.step:first-of-type{border-top:0}
+.step input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--could);margin-top:3px}
+.step b{display:block;color:var(--could)}
+.step span{color:var(--ink2)}
+.step.done span{text-decoration:line-through;opacity:.6}
+.note{color:var(--ink3);font-size:13px;margin-top:14px}
+.drop-note{margin-top:8px;font-size:14px;color:var(--ink2);font-style:italic}
+:focus-visible{outline:3px solid var(--now);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Wer ich war.<br>Wer ich bin.<br><em>Wer ich sein könnte.</em></h1>
+  <p class="lead">Schreib deine Rollen auf. Tippe eine an und schieb sie dorthin, wo sie hingehört. Gefühle wie wütend oder müde gehören nicht hierher: Das sind Zustände, keine Identität. Sie gehen vorbei.</p>
+
+  <form class="add" id="addf"><input id="newrole" placeholder="z. B. DJ, Fotograf, Koch, Mentor …" maxlength="40" aria-label="Neue Rolle"><button>+ dazu</button></form>
+  <div class="sugg" id="sugg"></div>
+
+  <section class="shelf"><header><h2>War ich</h2><p>früher, vielleicht wieder</p></header><div class="zone" id="past" data-empty="Was hast du früher gemacht?"></div></section>
+  <section class="shelf"><header><h2>Bin ich heute</h2><p>was gerade wirklich da ist</p></header><div class="zone" id="now" data-empty="Wer bist du gerade?"></div></section>
+  <section class="shelf"><header><h2>Könnte ich sein</h2><p>wählst du hier eine, bekommst du einen kleinen Schritt</p></header><div class="zone" id="could" data-empty="Wer willst du werden?"></div></section>
+  <section class="shelf"><header><h2>Lege ich ab</h2><p>Rollen, die dir aufgezwungen wurden</p></header><div class="zone" id="drop" data-empty="Was trägst du, das nicht deins ist?"></div>
+    <p class="drop-note" id="dropNote" hidden>Das hast du nicht gewählt. Du darfst es ablegen.</p></section>
+
+  <div class="move" id="move"><b id="moveName"></b>
+    <button class="m-past" data-to="past">War ich</button><button class="m-now" data-to="now">Bin ich</button>
+    <button class="m-could" data-to="could">Könnte ich</button><button class="m-drop" data-to="drop">Lege ab</button>
+    <button class="m-del" data-to="x">Löschen</button></div>
+
+  <section class="steps" id="steps" hidden>
+    <h2>Diese Woche</h2>
+    <p class="note" style="margin-top:4px">Ein kleiner Schritt pro Rolle, die du werden willst. Klein genug, dass er auch an einem schlechten Tag geht.</p>
+    <div id="stepList"></div>
+  </section>
+  <p class="note">Alles bleibt nur auf diesem Handy.</p>
+</div>
+
+<script>
+// a small first step for roles we recognise; anything else gets a generic one
+const STEP = [
+  [/dj|musik|music/i,'Mach einen 10-Minuten-Mix mit 4 Songs, die zusammenpassen.'],
+  [/foto|photo|kamera/i,'Mach 5 Fotos von derselben Sache aus 5 Blickwinkeln.'],
+  [/web|design|ux|code|entwick|dev|app/i,'Bau eine Seite, eine Stunde lang, nur für dich.'],
+  [/mentor|coach|lehr|trainer/i,'Erklär jemandem etwas, das du gut kannst. 10 Minuten.'],
+  [/koch|cook|essen/i,'Koch ein Gericht, das du noch nie gemacht hast.'],
+  [/box|sport|kämpf|fighter/i,'Ein Training nur für die Technik, nicht für die Wut.'],
+  [/vater|papa|familie|partner|mann|frau/i,'Schreib auf, was für ein Vater/Partner du sein willst: 3 Sätze.'],
+  [/schrift|autor|schreib|writer/i,'Schreib eine Seite, egal wie gut.'],
+  [/gross|generous|helf|gib/i,'Tu heute einer Person etwas Gutes, ohne es zu erzählen.'],
+  [/student|bm|lern|schüler/i,'45 Minuten lernen, dann Belohnung.'],
+];
+const SUG = ['DJ','Fotograf','Webdesigner','Mentor','Coach','Koch','Boxer','Student','Grosszügig','Rebell der Familie','Der, der funktionieren muss','Vater (später)'];
+const KEY='ich-v1';
+let S={past:[],now:[],could:[],drop:[],done:{}};
+try{ const d=JSON.parse(localStorage.getItem(KEY)); if(d) S=Object.assign(S,d); }catch(e){}
+const save=()=>{ try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} };
+const $=id=>document.getElementById(id);
+let sel=null;
+
+function all(){ return [...S.past,...S.now,...S.could,...S.drop]; }
+function render(){
+  ['past','now','could','drop'].forEach(z=>{
+    const box=$(z); box.textContent='';
+    S[z].forEach(r=>{ const b=document.createElement('button'); b.className='role'+(sel&&sel.r===r?' sel':''); b.textContent=r;
+      b.onclick=()=>{ sel = sel&&sel.r===r ? null : {r,z}; render(); }; box.append(b); });
+  });
+  $('dropNote').hidden=!S.drop.length;
+  $('move').classList.toggle('on',!!sel); if(sel) $('moveName').textContent='«'+sel.r+'» verschieben nach:';
+  const sg=$('sugg'); sg.textContent='';
+  SUG.filter(x=>!all().includes(x)).forEach(x=>{ const b=document.createElement('button'); b.type='button'; b.textContent='+ '+x; b.onclick=()=>{ S.now.push(x); save(); render(); }; sg.append(b); });
+  const list=$('stepList'); list.textContent='';
+  $('steps').hidden=!S.could.length;
+  S.could.forEach(r=>{ const s=(STEP.find(([re])=>re.test(r))||[0,'Ein kleiner Schritt diese Woche: Was würde «'+r+'» heute tun? Mach 15 Minuten davon.'])[1];
+    const d=document.createElement('label'); d.className='step'+(S.done[r]?' done':'');
+    d.innerHTML='<input type="checkbox"><div><b></b><span></span></div>';
+    d.querySelector('b').textContent=r; d.querySelector('span').textContent=s; d.querySelector('input').checked=!!S.done[r];
+    d.querySelector('input').onchange=e=>{ S.done[r]=e.target.checked; save(); render(); };
+    list.append(d); });
+}
+$('addf').onsubmit=e=>{ e.preventDefault(); const t=$('newrole').value.trim(); if(!t||all().includes(t)) return; S.now.push(t); $('newrole').value=''; save(); render(); };
+document.querySelectorAll('#move button').forEach(b=>b.onclick=()=>{
+  if(!sel) return; S[sel.z]=S[sel.z].filter(x=>x!==sel.r);
+  if(b.dataset.to!=='x') S[b.dataset.to].push(sel.r); else delete S.done[sel.r];
+  sel=null; save(); render();
+});
+render();
+</script>
+</body>
+</html>
