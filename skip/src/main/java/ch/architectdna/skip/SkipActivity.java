@@ -31,6 +31,7 @@ public class SkipActivity extends Activity {
         col.setPadding(dp(24), dp(24), dp(24), dp(24));
         big = t(120, INK); big.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL)); big.setGravity(Gravity.CENTER);
         col.addView(big);
+        big.setOnClickListener(v -> { if (SkipService.running) { startService(new Intent(this, SkipService.class).setAction("hold")); h.postDelayed(this::paint, 150); } });
         info = t(15, DIM); info.setGravity(Gravity.CENTER);
         col.addView(info);
         chips = new LinearLayout(this); chips.setGravity(Gravity.CENTER);
@@ -42,7 +43,15 @@ public class SkipActivity extends Activity {
         btn.setOnClickListener(v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
             if (SkipService.running) startService(new Intent(this, SkipService.class).setAction("stop"));
-            else startForegroundService(new Intent(this, SkipService.class).putExtra("s", SkipService.seconds));
+            else {
+                if (!android.provider.Settings.canDrawOverlays(this) && !getSharedPreferences("s", MODE_PRIVATE).getBoolean("askedOverlay", false)) {
+                    getSharedPreferences("s", MODE_PRIVATE).edit().putBoolean("askedOverlay", true).apply();
+                    android.widget.Toast.makeText(this, "Für die schwebende Blase: ARC 25 erlauben, dann START", android.widget.Toast.LENGTH_LONG).show();
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName())));
+                    return;
+                }
+                startForegroundService(new Intent(this, SkipService.class).putExtra("s", SkipService.seconds));
+            }
             h.postDelayed(this::paint, 200);
         });
         setContentView(col);
@@ -57,8 +66,8 @@ public class SkipActivity extends Activity {
         boolean on = SkipService.running;
         if (on) {
             long left = Math.max(0, SkipService.nextAt - SystemClock.elapsedRealtime());
-            big.setText(String.valueOf((left + 999) / 1000));
-            info.setText("Song " + (SkipService.count + 1) + " · alle " + SkipService.seconds + " s");
+            big.setText(SkipService.held ? "♥" : String.valueOf((left + 999) / 1000));
+            info.setText(SkipService.held ? "Behalten · tippe auf ♥ zum Weitermachen" : "Song " + (SkipService.count + 1) + " · alle " + SkipService.seconds + " s · ♥ tippen = behalten");
         } else {
             big.setText(String.valueOf(SkipService.seconds));
             info.setText("Sekunden pro Song · Musik-App vorher starten");
