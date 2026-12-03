@@ -56,7 +56,7 @@ public class HeyService extends Service {
     // the only phrases the recogniser may hear; anything else becomes [unk] and is ignored
     private static final String GRAMMAR = "[\"architect\", \"claude\", \"cloud\", \"siesta\", \"music\", \"music one\","
         + " \"my goal\", \"goal\", \"goal done\", \"new goal\", \"time\", \"private\", \"calm\", \"breathe\", \"guide\", \"boxing\", \"timer\","
-        + " \"play\", \"continue\", \"resume\", \"pause\", \"next\", \"previous\", \"louder\", \"quieter\", \"light\", \"light off\", \"battery\", \"home\", \"checklist\","
+        + " \"play\", \"continue\", \"resume\", \"pause\", \"next\", \"skip\", \"skip the song\", \"skip song\", \"previous\", \"louder\", \"quieter\", \"light\", \"light off\", \"battery\", \"home\", \"checklist\","
         + " \"chrome\", \"browser\", \"camera\", \"alarm\", \"volume up\", \"volume down\","
         + " \"stop listening\", \"[unk]\"]";
 
@@ -273,7 +273,7 @@ public class HeyService extends Service {
 
     /** The phrases that may stand alone (without "Architect") — exact match only. */
     private static final java.util.Set<String> EXACT = new java.util.HashSet<>(java.util.Arrays.asList(
-        "pause", "play", "next", "previous", "louder", "quieter", "volume up", "volume down", "light", "light off",
+        "pause", "play", "next", "skip", "skip the song", "skip song", "previous", "louder", "quieter", "volume up", "volume down", "light", "light off",
         "chrome", "browser", "camera", "alarm", "battery", "time", "siesta", "music", "music one", "timer", "boxing", "private", "goal"));
 
     private static double minConf(String json) {
@@ -288,7 +288,7 @@ public class HeyService extends Service {
 
     private static boolean isCommand(String r) {
         for (String w : new String[]{"siesta", "music", "goal", "time", "private", "calm", "breathe", "guide", "boxing", "timer", "stop listening",
-            "play", "continue", "resume", "pause", "next", "previous", "louder", "quieter", "light", "battery", "home", "checklist",
+            "play", "continue", "resume", "pause", "next", "skip", "previous", "louder", "quieter", "light", "battery", "home", "checklist",
             "chrome", "browser", "camera", "alarm", "volume"}) if (r.contains(w)) return true;
         return false;
     }
@@ -322,6 +322,7 @@ public class HeyService extends Service {
         if (cmd.contains("pause")) { mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE); say("Pause."); return; }
         // play / continue / resume = carry on where it stopped — never restarts Music One, even if "music" was heard too
         if (cmd.matches(".*\\b(play|continue|resume)\\b.*")) { mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY); say("Weiter."); return; }
+        if (cmd.contains("skip")) { mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT); say("Nächster Song."); return; }
         if (cmd.contains("next")) { mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT); say("Nächster Song."); return; }
         if (cmd.contains("previous")) { mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS); say("Zurück."); return; }
         if (cmd.contains("volume up")) cmd = "louder";
