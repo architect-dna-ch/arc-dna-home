@@ -1,0 +1,71 @@
+name: Build ARC 90 APK
+
+# Launcher Nr. 5 (ARC 90) is its own app: built only when its module changes,
+# released under its own tags, never marked "latest" so the main launcher's updater ignores it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ninety/**'
+      - '.github/workflows/ninety.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build release APK
+        run: gradle :ninety:assembleRelease --build-cache --stacktrace
+
+      - name: Rename output
+        run: cp ninety/build/outputs/apk/release/ninety-release.apk ARC-90.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ninety-v0.${{ github.run_number }}
+          name: ARC 90 0.${{ github.run_number }}
+          files: ARC-90.apk
+          make_latest: false
+          body: |
+            ARC 90. Download **ARC-90.apk**, open it and allow installing.
+            Then pick it as home: Settings → Apps → Default apps → Home app → ARC 90.
+
+
+      # Public download mirror (architect-dna-ch/arc-releases): APK only, so the apps update without a token.
+      # Needs the repo secret RELEASES_TOKEN (fine-grained, arc-releases only, Contents: read & write); skipped without it.
+      - name: Mirror to public downloads
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, mirror skipped"; exit 0; fi
+          gh release create "ninety-v0.${{ github.run_number }}" ARC-90.apk -R architect-dna-ch/arc-releases \
+            --title "ARC 90 0.${{ github.run_number }}" --notes "Download ARC-90.apk, open it and allow installing." --latest=false
+          gh api "repos/architect-dna-ch/arc-releases/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("ninety-v"))] | sort_by(.published_at) | reverse | .[5:] | .[].tag_name' |
+          while read -r tag; do gh release delete "$tag" --yes --cleanup-tag -R architect-dna-ch/arc-releases || true; done
+
+      # Keep only the 5 newest ARC 90 releases (and their tags).
+      - name: Prune old ARC 90 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name | startswith("ninety-v"))] | sort_by(.created_at) | reverse | .[5:] | .[].tag_name' |
+          while read -r tag; do
+            gh release delete "$tag" --yes --cleanup-tag -R "${{ github.repository }}" || true
+          done
