@@ -44,6 +44,7 @@ public class HubActivity extends Activity {
         setContentView(root);
         updater = new Updater(this, prefs, this::onUpdateState);
         updater.progress = this::onProgress;
+        LaunchUploader.catchUp(this);
         build();
         if (getIntent() != null && getIntent().getBooleanExtra("updateNow", false)) pushedUpdate();
         // Pull down from the top: look for updates now.
@@ -112,6 +113,7 @@ public class HubActivity extends Activity {
             {"🙂", t("Mood", "Stimmung"), t("How are you right now?", "Wie geht's dir gerade?"), MoodActivity.class},
         });
         section(col, t("Music", "Musik"), new Object[][]{
+            {"🚀", "Launch", t("Your music week, online every Sunday", "Deine Musikwoche, jeden Sonntag online"), LaunchActivity.class},
             {"✂️", "Sticker Studio", t("Design your own stickers, print them", "Eigene Sticker gestalten und drucken"), StickerStudioActivity.class},
             {"🏷", "Sticker Wall", t("Lock screen full of show-off stickers", "Sperrbildschirm voller Angeber-Sticker"), StickerWallActivity.class},
             {"💾", "ARC Player", t("Your face for whatever plays", "Dein Gesicht für alles, was läuft"), PlayerActivity.class},

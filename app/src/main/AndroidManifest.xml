@@ -828,6 +828,17 @@
                 android:resource="@xml/sticker_wallpaper" />
         </service>
         <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver
+            android:name=".LaunchUploader"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <activity
             android:name=".StickerStudioActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
