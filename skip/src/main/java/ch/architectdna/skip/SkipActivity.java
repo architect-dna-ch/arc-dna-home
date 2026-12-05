@@ -55,6 +55,7 @@ public class SkipActivity extends Activity {
             h.postDelayed(this::paint, 200);
         });
         setContentView(col);
+        if (!SkipService.running) SkipService.seconds = getSharedPreferences("s", MODE_PRIVATE).getInt("sec", SkipService.seconds);
         paint();
     }
 
@@ -67,7 +68,7 @@ public class SkipActivity extends Activity {
         if (on) {
             long left = Math.max(0, SkipService.nextAt - SystemClock.elapsedRealtime());
             big.setText(SkipService.held ? "♥" : String.valueOf((left + 999) / 1000));
-            info.setText(SkipService.held ? "Behalten · tippe auf ♥ zum Weitermachen" : "Song " + (SkipService.count + 1) + " · alle " + SkipService.seconds + " s · ♥ tippen = behalten");
+            info.setText(SkipService.held ? "Behalten · tippe auf ♥ zum Weitermachen" : "Song " + (SkipService.count + 1) + " · alle " + SkipService.seconds + " s · blendet sanft aus · ♥ = behalten");
         } else {
             big.setText(String.valueOf(SkipService.seconds));
             info.setText("Sekunden pro Song · Musik-App vorher starten");
@@ -76,12 +77,12 @@ public class SkipActivity extends Activity {
         btn.setBackground(g);
         btn.setText(on ? "STOPP" : "START");
         chips.removeAllViews();
-        for (int s : new int[]{15, 20, 25, 30, 45, 60}) {
+        for (int s : new int[]{15, 25, 45, 60, 90, 120}) {
             TextView c = t(16, s == SkipService.seconds ? 0xFFFFFFFF : INK);
-            c.setText(s + "s"); c.setGravity(Gravity.CENTER); c.setPadding(0, dp(12), 0, dp(12));
+            c.setText(s >= 120 ? s / 60 + "m" : s + "s"); c.setGravity(Gravity.CENTER); c.setPadding(0, dp(12), 0, dp(12));
             GradientDrawable cg = new GradientDrawable(); cg.setCornerRadius(dp(22));
             cg.setColor(s == SkipService.seconds ? RED : 0xFF1C1C1A); c.setBackground(cg);
-            c.setOnClickListener(v -> { SkipService.seconds = s; if (SkipService.running) startForegroundService(new Intent(this, SkipService.class).putExtra("s", s)); paint(); });
+            c.setOnClickListener(v -> { SkipService.seconds = s; getSharedPreferences("s", MODE_PRIVATE).edit().putInt("sec", s).apply(); if (SkipService.running) startForegroundService(new Intent(this, SkipService.class).putExtra("s", s)); paint(); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); p.setMargins(dp(3), 0, dp(3), 0);
             chips.addView(c, p);
         }

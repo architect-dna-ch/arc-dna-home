@@ -29,16 +29,47 @@ public class SkipService extends Service {
     private final Handler h = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wl;
 
+    private static final long FADE_MS = 4000;     // the last 4 s the music fades out, then next song, volume back
+    private int fadeFrom = -1, fadeStep;
+
     private final Runnable skip = new Runnable() {
         @Override public void run() {
             if (!running || held) return;
+            restoreVolume();
             key(KeyEvent.KEYCODE_MEDIA_NEXT);
             count++;
             buzz();
-            nextAt = SystemClock.elapsedRealtime() + seconds * 1000L;
-            h.postDelayed(this, seconds * 1000L);
+            schedule();
         }
     };
+
+    /** Smooth: lower the music volume step by step during the last FADE_MS, then skip. */
+    private final Runnable fade = new Runnable() {
+        @Override public void run() {
+            if (!running || held) return;
+            AudioManager am = getSystemService(AudioManager.class);
+            if (fadeFrom < 0) { fadeFrom = am.getStreamVolume(AudioManager.STREAM_MUSIC); fadeStep = 0; }
+            fadeStep++;
+            int v = Math.max(0, Math.round(fadeFrom * (1f - fadeStep / 8f)));
+            try { am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); } catch (Exception ignored) { }
+            if (fadeStep < 8) h.postDelayed(this, FADE_MS / 8);
+        }
+    };
+
+    private void schedule() {
+        h.removeCallbacks(skip); h.removeCallbacks(fade);
+        nextAt = SystemClock.elapsedRealtime() + seconds * 1000L;
+        h.postDelayed(skip, seconds * 1000L);
+        if (seconds >= 20) h.postDelayed(fade, seconds * 1000L - FADE_MS);
+    }
+
+    private void restoreVolume() {
+        h.removeCallbacks(fade);
+        if (fadeFrom < 0) return;
+        final int v = fadeFrom; fadeFrom = -1;
+        // back up just after the next song starts, so its first second isn't loud-then-quiet
+        h.postDelayed(() -> { try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); } catch (Exception ignored) { } }, 350);
+    }
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         if (i != null && "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
@@ -49,7 +80,7 @@ public class SkipService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, SkipActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SkipService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "skip").setSmallIcon(android.R.drawable.ic_media_next)
-            .setContentTitle("ARC 25 läuft").setContentText("Alle " + seconds + " s der nächste Song")
+            .setContentTitle("ARC 25 läuft").setContentText("Alle " + (seconds >= 120 ? seconds / 60 + " min" : seconds + " s") + " der nächste Song, sanft ausgeblendet")
             .setContentIntent(open).setOngoing(true)
             .addAction(new Notification.Action.Builder(null, "♥ Behalten / Weiter",
                 PendingIntent.getService(this, 2, new Intent(this, SkipService.class).setAction("hold"), PendingIntent.FLAG_IMMUTABLE)).build())
@@ -58,12 +89,12 @@ public class SkipService extends Service {
         else startForeground(25, n);
         if (wl == null) { wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "arc25:skip"); wl.acquire(3 * 60 * 60_000L); }
         h.removeCallbacks(skip);
+        restoreVolume();
         running = true; count = 0; held = false;
         showBubble();
         h.removeCallbacks(bubbleTick); h.post(bubbleTick);
         key(KeyEvent.KEYCODE_MEDIA_PLAY);
-        nextAt = SystemClock.elapsedRealtime() + seconds * 1000L;
-        h.postDelayed(skip, seconds * 1000L);
+        schedule();
         return START_NOT_STICKY;
     }
 
@@ -82,7 +113,8 @@ public class SkipService extends Service {
         if (!running) return;
         held = !held;
         h.removeCallbacks(skip);
-        if (!held) { nextAt = SystemClock.elapsedRealtime() + seconds * 1000L; h.postDelayed(skip, seconds * 1000L); }
+        if (held) { if (fadeFrom >= 0) { int v = fadeFrom; fadeFrom = -1; h.removeCallbacks(fade); try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); } catch (Exception ignored) { } } }
+        else schedule();
         buzz();
         paintBubble();
     }
@@ -150,6 +182,8 @@ public class SkipService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (fadeFrom >= 0) try { getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_MUSIC, fadeFrom, 0); } catch (Exception ignored) { }
+        fadeFrom = -1;
         if (bubble != null && wm != null) try { wm.removeView(bubble); } catch (Exception ignored) { }
         bubble = null;
         running = false; held = false;
