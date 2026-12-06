@@ -309,7 +309,7 @@ public class OneHomeActivity extends Activity {
         });
         brain.setOnTouchListener((v, e) -> bg.onTouchEvent(e));
         brain.setOnClickListener(v -> openCalm());     // TalkBack / switch access
-        brain.setMinimumHeight(dp(56));
+        brain.setMinimumHeight(getResources().getDisplayMetrics().heightPixels * 32 / 100);   // a big brain, not a dot
         videoSlot = new FrameLayout(this);
         col.addView(videoSlot, new LinearLayout.LayoutParams(-1, -2));
         col.addView(brain, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -446,6 +446,7 @@ public class OneHomeActivity extends Activity {
         });
         LinearLayout.LayoutParams m1l = new LinearLayout.LayoutParams(-1, -2); m1l.bottomMargin = dp(10);
         col.addView(m1, m1l);
+        m1.setVisibility(View.GONE);                  // the home shows no music section
 
         // daily stars: water, food, movement, learning — tap = ⭐ (the small things count)
         starsRow = new LinearLayout(this);
@@ -749,7 +750,7 @@ public class OneHomeActivity extends Activity {
         editDone.setVisibility(View.GONE);
         intent.setVisibility(View.VISIBLE);
         sinceRow.setVisibility(View.VISIBLE);
-        m1.setVisibility(View.VISIBLE);
+        m1.setVisibility(View.GONE);                  // Music One card removed from the home
         bottom.setVisibility(View.VISIBLE);
         render();
     }
