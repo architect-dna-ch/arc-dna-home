@@ -128,5 +128,19 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- Share a YouTube video → it plays in a card on the ARC One home (instead of a floating window). -->
+        <activity
+            android:name=".VideoShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Auf ARC One"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

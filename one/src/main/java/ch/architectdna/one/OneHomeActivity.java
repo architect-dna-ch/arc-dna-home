@@ -251,12 +251,13 @@ public class OneHomeActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v, ins) -> {
-            v.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(),
+            v.setPadding(ins.getSystemWindowInsetLeft() + damageLeft(), ins.getSystemWindowInsetTop(),
                 ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
             return ins.consumeSystemWindowInsets();
         });
 
         LinearLayout col = new LinearLayout(this);
+        homeCol = col;
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(26), dp(22), dp(26), dp(18));
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
@@ -309,6 +310,8 @@ public class OneHomeActivity extends Activity {
         brain.setOnTouchListener((v, e) -> bg.onTouchEvent(e));
         brain.setOnClickListener(v -> openCalm());     // TalkBack / switch access
         brain.setMinimumHeight(dp(56));
+        videoSlot = new FrameLayout(this);
+        col.addView(videoSlot, new LinearLayout.LayoutParams(-1, -2));
         col.addView(brain, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // centre: the one sentence
@@ -506,6 +509,7 @@ public class OneHomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        showVideo();
         render();
         tick.run();
         if (now() - appsLoadedAt > 5 * 60_000L) new Thread(this::loadApps, "arc-one-apps").start();
@@ -1118,6 +1122,19 @@ public class OneHomeActivity extends Activity {
         // 4) the app itself
         c.addView(section(L.t("App")));
         c.addView(linkRow("🎨", L.t("Look"), L.t("Farben, Schrift, grosse Uhr, eigenes Foto"), v -> { closeSheet.run(); showLooks(); }));
+        int dl = prefs.getInt("dmg_left", 0);
+        c.addView(linkRow("▮", L.t("Bildschirm-Schaden"), dl == 0 ? L.t("AUS · tippen: linken Streifen freihalten")
+            : L.t("Linke ") + dl + L.t(" % bleiben frei · tippen für mehr / aus"), v -> {
+            int[] steps = {0, 25, 32, 40, 50};
+            int cur = prefs.getInt("dmg_left", 0), nx = 0;
+            for (int i = 0; i < steps.length; i++) if (steps[i] == cur) nx = steps[(i + 1) % steps.length];
+            prefs.edit().putInt("dmg_left", nx).apply();
+            closeSheet.run(); recreate();
+        }));
+        c.addView(linkRow("▶", L.t("Video auf dem Home"), L.t("In YouTube: Teilen → «Auf ARC One». Live geht auch."), v -> {
+            closeSheet.run();
+            try { startActivity(getPackageManager().getLaunchIntentForPackage("com.google.android.youtube")); } catch (Exception e) { }
+        }));
         c.addView(linkRow("⟳", L.t("Nach Updates suchen"), "ARC One 0." + (updater == null ? "" : updater.current())
             + (updText.isEmpty() ? "" : " · " + updText), v -> {
             closeSheet.run();
@@ -1178,6 +1195,54 @@ public class OneHomeActivity extends Activity {
         r.addView(sw);
         r.setOnClickListener(v -> sw.toggle());
         return r;
+    }
+
+    /* ---------- damaged screen: keep a left strip empty ---------- */
+    private int damageLeft() {
+        int pct = prefs == null ? 0 : prefs.getInt("dmg_left", 0);
+        return pct <= 0 ? 0 : getResources().getDisplayMetrics().widthPixels * pct / 100;
+    }
+
+    /* ---------- video card: a shared YouTube video (or live stream) plays right on the home ---------- */
+    private LinearLayout homeCol;
+    private FrameLayout videoSlot;
+    private android.webkit.WebView video;
+    private String videoId = "";
+
+    private void showVideo() {
+        if (videoSlot == null) return;
+        String id = prefs.getString("yt_id", "");
+        if (id.equals(videoId)) return;
+        videoSlot.removeAllViews();
+        if (video != null) { video.destroy(); video = null; }
+        videoId = id;
+        videoSlot.setPadding(0, 0, 0, 0);
+        if (id.isEmpty()) return;
+        FrameLayout card = new FrameLayout(this) {
+            @Override protected void onMeasure(int w, int h) {
+                int width = MeasureSpec.getSize(w);
+                int height = Math.min(width * 9 / 16, getResources().getDisplayMetrics().heightPixels * 2 / 5);
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            }
+        };
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(0xFF000000); bg.setCornerRadius(dp(16));
+        card.setBackground(bg); card.setClipToOutline(true);
+        video = new android.webkit.WebView(this);
+        android.webkit.WebSettings ws = video.getSettings();
+        ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true); ws.setMediaPlaybackRequiresUserGesture(false);
+        video.setBackgroundColor(0xFF000000);
+        video.setWebChromeClient(new android.webkit.WebChromeClient());
+        String html = "<!doctype html><html><body style='margin:0;background:#000'><iframe style='position:fixed;inset:0;width:100%;height:100%;border:0' "
+            + "src='https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&playsinline=1&rel=0' allow='autoplay; encrypted-media; picture-in-picture; fullscreen' allowfullscreen></iframe></body></html>";
+        video.loadDataWithBaseURL("https://architect-dna.ch/", html, "text/html", "utf-8", null);
+        card.addView(video, new FrameLayout.LayoutParams(-1, -1));
+        TextView x = text(15, 0xFFFFFFFF, Typeface.DEFAULT_BOLD); x.setText("✕"); x.setGravity(Gravity.CENTER);
+        GradientDrawable xb = new GradientDrawable(); xb.setShape(GradientDrawable.OVAL); xb.setColor(0x99000000); x.setBackground(xb);
+        x.setOnClickListener(v -> { prefs.edit().remove("yt_id").apply(); showVideo(); });
+        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END); xl.setMargins(0, dp(8), dp(8), 0);
+        card.addView(x, xl);
+        videoSlot.setPadding(0, dp(16), 0, 0);
+        videoSlot.addView(card, new FrameLayout.LayoutParams(-1, -2));
     }
 
     private View linkRow(String icon, String title, String sub, View.OnClickListener click) {
