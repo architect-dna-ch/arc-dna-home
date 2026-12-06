@@ -44,6 +44,7 @@ final class SelfUpdater {
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean busy;
+    private volatile long patchId, shaId;
     private UpdateView helix;
     private long lastProg;
 
@@ -148,8 +149,16 @@ final class SelfUpdater {
                     int n = Integer.parseInt(tag.substring(tag.lastIndexOf('.') + 1));
                     if (n <= best) continue;
                     JSONArray as = r.getJSONArray("assets");
-                    for (int k = 0; k < as.length(); k++)
-                        if (as.getJSONObject(k).getString("name").endsWith(".apk")) { best = n; asset = as.getJSONObject(k).getLong("id"); from = repo; }
+                    long apk = 0, patch = 0, sha = 0;
+                    String want = "-from-" + current() + ".patch";
+                    for (int k = 0; k < as.length(); k++) {
+                        String nm = as.getJSONObject(k).getString("name");
+                        long aid = as.getJSONObject(k).getLong("id");
+                        if (nm.endsWith(".apk")) apk = aid;
+                        else if (nm.endsWith(want)) patch = aid;
+                        else if (nm.endsWith(".apk.sha256")) sha = aid;
+                    }
+                    if (apk != 0) { best = n; asset = apk; from = repo; patchId = patch; shaId = sha; }
                 }
                 }
                 prefs.edit().putLong("checked", System.currentTimeMillis()).apply();
@@ -166,7 +175,7 @@ final class SelfUpdater {
                     int v = best;
                     main.post(() -> ui.state(L.t("Lädt Update 0.") + v + " …", false));
                     install(asset, best);
-                    main.post(() -> ui.state(L.t("Installiert 0.") + v + " …", false));
+                    main.post(() -> ui.state(L.t("Installiert 0.") + v + lastDelta + " …", false));
                 } else {
                     main.post(() -> ui.state(L.t("Aktuell · 0.") + current(), false));
                 }
@@ -202,7 +211,46 @@ final class SelfUpdater {
         }
     }
 
+    /** Delta update: download only the patch, rebuild the new APK from the installed one, check its SHA-256. */
+    private byte[] tryDelta(int version) {
+        if (patchId == 0 || shaId == 0) return null;
+        try {
+            String want = new String(fetch(shaId, version, false), "UTF-8").trim().toLowerCase(java.util.Locale.ROOT);
+            byte[] patch = fetch(patchId, version, true);
+            java.io.File mine = new java.io.File(a.getApplicationInfo().sourceDir);
+            byte[] old = java.nio.file.Files.readAllBytes(mine.toPath());
+            ByteArrayOutputStream out = new ByteArrayOutputStream(old.length + patch.length);
+            io.sigpipe.jbsdiff.Patch.patch(old, patch, out);
+            byte[] apk = out.toByteArray();
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(apk);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : h) hex.append(String.format("%02x", b));
+            if (!hex.toString().equals(want)) return null;          // didn't match: take the full APK
+            lastDelta = " · nur " + (patch.length / 1024) + " KB statt " + (apk.length / 1048576) + " MB";
+            return apk;
+        } catch (Throwable e) { return null; }
+    }
+    static volatile String lastDelta = "";
+
+    /** One release asset as bytes (follows GitHub's redirect to the signed URL). */
+    private byte[] fetch(long id, int version, boolean showProgress) throws Exception {
+        HttpURLConnection c = open(from + "/releases/assets/" + id, "application/octet-stream", from.equals(REPO));
+        c.setInstanceFollowRedirects(false);
+        int code = c.getResponseCode();
+        if (code / 100 == 3) { String loc = c.getHeaderField("Location"); c.disconnect(); c = open(loc, "application/octet-stream", false); code = c.getResponseCode(); }
+        if (code != 200) throw new IOException("Download " + code);
+        long length = c.getContentLengthLong();
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(length > 0 ? (int) length : 1 << 16);
+            byte[] buf = new byte[64 * 1024]; long done = 0;
+            for (int r; (r = in.read(buf)) != -1; ) { out.write(buf, 0, r); done += r; if (showProgress) progress(2, done, length, version, false); }
+            return out.toByteArray();
+        }
+    }
+
     private void installInner(long id, int version) throws Exception {
+        byte[] delta = tryDelta(version);
+        if (delta != null) { commit(new java.io.ByteArrayInputStream(delta), delta.length, version); return; }
         HttpURLConnection c = open(from + "/releases/assets/" + id, "application/octet-stream", from.equals(REPO));
         c.setInstanceFollowRedirects(false);
         int code = c.getResponseCode();
@@ -213,7 +261,10 @@ final class SelfUpdater {
             code = c.getResponseCode();
         }
         if (code != 200) throw new IOException("Download " + code);
-        long length = c.getContentLengthLong();
+        commit(c.getInputStream(), c.getContentLengthLong(), version);
+    }
+
+    private void commit(InputStream src, long length, int version) throws Exception {
         PackageInstaller pi = a.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(a.getPackageName());
@@ -221,7 +272,7 @@ final class SelfUpdater {
         try { for (PackageInstaller.SessionInfo si : pi.getMySessions()) pi.abandonSession(si.getSessionId()); } catch (Exception ignored) { }  // drop stale staged copies
 
         PackageInstaller.Session s = pi.openSession(pi.createSession(params));
-        try (InputStream in = c.getInputStream(); OutputStream out = s.openWrite("update.apk", 0, length)) {
+        try (InputStream in = src; OutputStream out = s.openWrite("update.apk", 0, length)) {
             byte[] buf = new byte[64 * 1024];
             long done = 0;
             for (int r; (r = in.read(buf)) != -1; ) {

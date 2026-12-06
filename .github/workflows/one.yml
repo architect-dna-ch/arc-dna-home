@@ -34,12 +34,33 @@ jobs:
       - name: Rename output
         run: cp one/build/outputs/apk/release/one-release.apk ARC-One.apk
 
+      # Delta updates: a small bsdiff patch from each of the last public versions to this one, plus the
+      # SHA-256 of the full APK so the phone can check the rebuilt file before installing it.
+      - name: Make delta patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get install -y -qq bsdiff >/dev/null
+          sha256sum ARC-One.apk | cut -d' ' -f1 > ARC-One.apk.sha256
+          mkdir -p old patches
+          for tag in $(gh api "repos/architect-dna-ch/arc-releases/releases?per_page=100" \
+              --jq '[.[] | select(.tag_name | startswith("one-v"))] | sort_by(.published_at) | reverse | .[:4][].tag_name'); do
+            n="${tag##*.}"
+            curl -sfL -o "old/$n.apk" "https://github.com/architect-dna-ch/arc-releases/releases/download/$tag/ARC-One.apk" || continue
+            bsdiff "old/$n.apk" ARC-One.apk "patches/ARC-One-from-$n.patch"
+            echo "from $n: $(stat -c%s patches/ARC-One-from-$n.patch) bytes (full $(stat -c%s ARC-One.apk))"
+          done
+          ls patches
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: one-v0.${{ github.run_number }}
           name: ARC One 0.${{ github.run_number }}
-          files: ARC-One.apk
+          files: |
+            ARC-One.apk
+            ARC-One.apk.sha256
+            patches/*.patch
           make_latest: false
           body: |
             Launcher Nr. 5. Download **ARC-One.apk**, open it and allow installing.
@@ -53,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, mirror skipped"; exit 0; fi
-          gh release create "one-v0.${{ github.run_number }}" ARC-One.apk -R architect-dna-ch/arc-releases \
+          gh release create "one-v0.${{ github.run_number }}" ARC-One.apk ARC-One.apk.sha256 patches/*.patch -R architect-dna-ch/arc-releases \
             --title "ARC One 0.${{ github.run_number }}" --notes "Download ARC-One.apk, open it and allow installing." --latest=false
           gh api "repos/architect-dna-ch/arc-releases/releases?per_page=100" \
             --jq '[.[] | select(.tag_name | startswith("one-v"))] | sort_by(.published_at) | reverse | .[5:] | .[].tag_name' |
