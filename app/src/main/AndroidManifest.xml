@@ -164,6 +164,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:label="ARC Home 1"
             android:clearTaskOnLaunch="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:excludeFromRecents="true"
@@ -172,7 +173,14 @@
             android:resumeWhilePausing="true"
             android:stateNotNeeded="true"
             android:windowSoftInputMode="adjustResize|stateHidden">
-            <!-- The old home screen (clock + duck) is retired: no HOME, no launcher icon. -->
+            <!-- ARC Home 1 is back: the original home screen (clock, fox, dino, music card). Pick it under
+                 Settings → Apps → Default apps → Home app, or open it from its own icon. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <!-- ARC·Tap NFC tag: tap a tag written by ARC·Tap to apply a theme/buddy. -->
             <intent-filter>
                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />

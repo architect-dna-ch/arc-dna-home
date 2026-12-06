@@ -1428,7 +1428,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
         settingsLink.setText(L.t("⚙ EINSTELLUNGEN →"));
         settingsLink.setPadding(dp(4), dp(16), dp(4), dp(8));
         settingsLink.setOnClickListener(v -> showSettings());
-        settingsLink.setVisibility(View.GONE);         // no settings screen: everything runs on good defaults
+        // settings link in the Mediathek is back with ARC Home 1
         body.addView(settingsLink, margins(-1, -2, 0, dp(16), 0, 0));
         return lib;
     }
@@ -1443,12 +1443,12 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
         g.setPadding(dp(14), dp(2), dp(4), dp(2));
         g.setContentDescription(L.t("Einstellungen"));
         g.setOnClickListener(v -> showSettings());
-        g.setVisibility(View.GONE);                    // no settings screen
+        // settings are back with ARC Home 1
         return g;
     }
 
-    /** The settings screen is retired: ARC-DNA runs on its defaults. Kept in code, unreachable. */
-    private static final boolean SETTINGS_SCREEN = false;
+    /** The settings screen (ARC Home 1). */
+    private static final boolean SETTINGS_SCREEN = true;
 
     private void showSettings() {
         if (!SETTINGS_SCREEN) return;
@@ -5965,7 +5965,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
 
     /* ================= Dino visit: every 5 minutes on the home screen ================= */
 
-    private static final long DINO_EVERY = 2 * 60_000L;
+    private static final long DINO_EVERY = 5 * 60_000L;
     private DinoView dino;
     private boolean swapped;
     /** Every app tile (for the dino to eat in a fight it won), and what it has eaten. */
