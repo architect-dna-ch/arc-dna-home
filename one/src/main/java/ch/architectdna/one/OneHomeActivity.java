@@ -2095,7 +2095,7 @@ public class OneHomeActivity extends Activity {
             fp.setStrokeJoin(android.graphics.Paint.Join.ROUND);
         }
         @Override protected void onDraw(android.graphics.Canvas c) {
-            float w = getWidth(), h = getHeight(), t = SystemClock.uptimeMillis() / 1000f;
+            float w = getWidth(), h = getHeight(), t = android.os.SystemClock.uptimeMillis() / 1000f;
             int n = Math.max(4, (int) (w / dp(84)));
             for (int i = 0; i < n; i++) {
                 float fx = w * (i + 0.5f) / n, ground = h - dp(2), stem = h * (0.62f + 0.14f * ((i * 7) % 3));
