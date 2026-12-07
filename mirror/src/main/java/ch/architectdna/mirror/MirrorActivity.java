@@ -21,7 +21,8 @@ import android.widget.TextView;
 public class MirrorActivity extends Activity {
     private static final int BG = 0xFF07090C, CARD = 0xFF10141A, INK = 0xFFE8EEF2, DIM = 0xFF93A1AD, CY = 0xFF3FE0D0;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private TextView status, accessBtn, dimBtn;
+    private TextView status, accessBtn, dimBtn, autoBtn;
+    private boolean autoRun;
     private EditText ip;
 
     @Override protected void onCreate(Bundle b) {
@@ -46,9 +47,18 @@ public class MirrorActivity extends Activity {
         ip.setSingleLine(true); ip.setText(getSharedPreferences("m", MODE_PRIVATE).getString("manual", ""));
         col.addView(ip, lp(10));
         status = t(15, DIM); status.setPadding(0, dp(16), 0, 0); col.addView(status);
+        autoBtn = big("", CARD, INK, v -> {
+            boolean on = !getSharedPreferences("m", MODE_PRIVATE).getBoolean("auto", false);
+            getSharedPreferences("m", MODE_PRIVATE).edit().putBoolean("auto", on).apply();
+            if (on) startForegroundService(new Intent(this, WatchService.class)); else stopService(new Intent(this, WatchService.class));
+            paint();
+        });
+        col.addView(autoBtn, lp(10));
         TextView stop = big("Spiegeln stoppen", CARD, INK, v -> startService(new Intent(this, SendService.class).setAction("stop")));
         col.addView(stop, lp(16));
         setContentView(col);
+        if (getSharedPreferences("m", MODE_PRIVATE).getBoolean("auto", false)) startForegroundService(new Intent(this, WatchService.class));
+        if (getIntent().getBooleanExtra("auto", false) && !SendService.running) { autoRun = true; startPhone(); }
     }
 
     private final Runnable tick = new Runnable() { @Override public void run() { paint(); h.postDelayed(this, 700); } };
@@ -60,6 +70,8 @@ public class MirrorActivity extends Activity {
         accessBtn.setText(acc ? "✓ Steuerung vom Tablet aktiv" : "Handy: Steuerung erlauben → Bedienungshilfen → ARC Mirror");
         dimBtn.setText(Settings.System.canWrite(this) ? "✓ «Dunkel» (🔅) erlaubt" : "Handy: «Dunkel» erlauben (Helligkeit auf 0)");
         status.setText(SendService.status.isEmpty() ? "" : SendService.status);
+        autoBtn.setText(getSharedPreferences("m", MODE_PRIVATE).getBoolean("auto", false)
+            ? "✓ Handy: automatisch per Kabel (einstecken = spiegeln + dunkel)" : "Handy: automatisch per Kabel einschalten");
     }
 
     private void startPhone() {
@@ -71,9 +83,11 @@ public class MirrorActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req != 7) return;
         if (res != RESULT_OK || data == null) { SendService.say("Aufnahme nicht erlaubt"); return; }
-        Intent i = new Intent(this, SendService.class).putExtra("code", res).putExtra("data", data).putExtra("ip", ip.getText().toString().trim());
+        Intent i = new Intent(this, SendService.class).putExtra("code", res).putExtra("data", data).putExtra("ip", ip.getText().toString().trim())
+            .putExtra("auto", autoRun);
         startForegroundService(i);
         SendService.say("Startet …");
+        if (autoRun) { autoRun = false; moveTaskToBack(true); }
     }
 
     private TextView big(String s, int bg, int fg, android.view.View.OnClickListener l) {

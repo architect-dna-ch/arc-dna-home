@@ -52,6 +52,7 @@ public class SendService extends Service {
     private Socket sock;
     private PowerManager.WakeLock wl;
     private int oldBright = -1, oldMode = -1;
+    private boolean auto;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     static void say(String s) { status = s; }
@@ -71,6 +72,7 @@ public class SendService extends Service {
         int code = i.getIntExtra("code", 0);
         Intent data = i.getParcelableExtra("data");
         String ip = i.getStringExtra("ip");
+        auto = i.getBooleanExtra("auto", false);
         mp = getSystemService(MediaProjectionManager.class).getMediaProjection(code, data);
         if (mp == null) { say("Bildschirmaufnahme abgelehnt"); stopSelf(); return START_NOT_STICKY; }
         mp.registerCallback(new MediaProjection.Callback() { @Override public void onStop() { stopSelf(); } }, main);
@@ -83,11 +85,14 @@ public class SendService extends Service {
         try {
             say("Sucht das Tablet …");
             sock = find(manualIp);
+            // by cable the tablet's viewer may still be opening: keep looking for ~45 s
+            for (int k = 0; auto && sock == null && running && k < 9; k++) { Thread.sleep(5000); sock = find(manualIp); }
             if (sock == null) { say("Kein Tablet gefunden. Am Tablet «Handy hier anzeigen» öffnen."); main.post(this::stopSelf); return; }
             getSharedPreferences("m", MODE_PRIVATE).edit().putString("last", sock.getInetAddress().getHostAddress()).apply();
             sock.setTcpNoDelay(true);
             say("Verbunden mit " + sock.getInetAddress().getHostAddress());
             keepAwake(true);
+            if (auto) main.post(this::toggleDim);           // by cable: phone goes dark right away
 
             DisplayMetrics dm = new DisplayMetrics();
             getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(dm);

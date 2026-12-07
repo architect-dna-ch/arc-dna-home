@@ -331,8 +331,7 @@ public class OneHomeActivity extends Activity {
         intent = text(40, INK, headFace);
         intent.setLetterSpacing(-0.03f);
         intent.setLineSpacing(0, 0.98f);
-        intent.setAutoSizeTextTypeUniformWithConfiguration(24, 58, 2, TypedValue.COMPLEX_UNIT_SP);   // a long goal shrinks instead of shouting over 4 lines
-        intent.setMaxLines(4);
+        intent.setMaxLines(3);                       // size follows the length (see render), height follows the text
         intent.setEllipsize(android.text.TextUtils.TruncateAt.END);
         // private mode (tram, bus, queue): the sentence is blurred. Hold it to switch; tap peeks for 4 s.
         intent.setOnClickListener(v -> {
@@ -344,7 +343,7 @@ public class OneHomeActivity extends Activity {
             redaction.setBounds(0, 0, Math.max(1, nr - nl), Math.max(1, nb - nt));
             v.invalidate();
         });
-        mid.addView(intent, new LinearLayout.LayoutParams(-1, dp(220)));
+        mid.addView(intent, new LinearLayout.LayoutParams(-1, -2));   // no fixed block: the free space goes to the brain
 
         editor = new EditText(this);
         editor.setTextColor(INK);
@@ -631,7 +630,9 @@ public class OneHomeActivity extends Activity {
         String t = prefs.getString("one_text", "");
         boolean has = !t.isEmpty();
         boolean hide = has && isPrivate() && !peeking;
-        intent.setText(has ? t : L.t("Was willst du gerade erreichen?"));
+        String shown = has ? t : L.t("Was willst du gerade erreichen?");
+        intent.setText(shown);
+        intent.setTextSize(TypedValue.COMPLEX_UNIT_SP, shown.length() <= 34 ? 34 : shown.length() <= 70 ? 28 : 22);
         intent.setTextColor(has ? INK : INK3);
         redact(hide);
         label.setText(!has ? L.t("— TIPPEN ZUM SCHREIBEN")
