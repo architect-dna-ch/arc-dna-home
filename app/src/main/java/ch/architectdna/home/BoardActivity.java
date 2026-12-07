@@ -122,9 +122,15 @@ public class BoardActivity extends Activity {
         root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
 
         // Top: label, the board's doctor title (tap = rename), boards, share.
+        // A sticky header band so the chips sit on their own strip, not directly on the photo underneath.
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(16), dp(12), dp(10), dp(8));
+        top.setPadding(dp(16), dp(12), dp(10), dp(10));
+        GradientDrawable topBand = new GradientDrawable();
+        topBand.setColor((0xF2 << 24) | (bg & 0xFFFFFF));   // near-opaque board colour: content reads below, not through
+        topBand.setStroke(dp(1), (0x30 << 24) | (0x000000));
+        top.setBackground(topBand);
+        top.setElevation(dp(4));
         LinearLayout heading = new LinearLayout(this);
         heading.setOrientation(LinearLayout.VERTICAL);
         LinearLayout labelRow = new LinearLayout(this);
@@ -1453,7 +1459,8 @@ public class BoardActivity extends Activity {
                     h = vh * 0.6f;
                     w = h * pic.getWidth() / pic.getHeight();
                 }
-                float cx = (board.getWidth() / 2f - board.tx) / board.zoom, cy = (board.getHeight() / 2f - board.ty) / board.zoom;
+                // centre, but a little below the sticky header band so a new photo doesn't land under the chips
+                float cx = (board.getWidth() / 2f - board.tx) / board.zoom, cy = (board.getHeight() * 0.56f + dp(30) - board.ty) / board.zoom;
                 s.pts = new float[]{cx - w / 2, cy - h / 2, w, h};
                 s.n = 4;
                 strokes.add(s);
