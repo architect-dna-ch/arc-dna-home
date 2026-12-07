@@ -118,6 +118,7 @@ public class BoardActivity extends Activity {
         root.addView(guide, new FrameLayout.LayoutParams(-1, -1));
         mischief = new Mischief();
         root.addView(mischief, new FrameLayout.LayoutParams(-1, -1));
+        battleRoot = root;
         root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
 
         // Top: label, the board's doctor title (tap = rename), boards, share.
@@ -163,6 +164,7 @@ public class BoardActivity extends Activity {
             if (prefs.getBoolean("buddy", false)) Toast.makeText(this, L.t("Fuchs darf Chaos machen. Viel Glück."), Toast.LENGTH_SHORT).show();
         });
         top.addView(buddyChip);
+        top.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         top.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         top.addView(chip(L.t("+ BILD"), v -> pickImage()));
         top.addView(chip(L.t("+ NEU"), v -> newBoard()));
@@ -1412,6 +1414,19 @@ public class BoardActivity extends Activity {
 
 
     /* ---------- the fox (only when you allow mess) ---------- */
+
+    /* ⚔ Anime battle between the buddies (fox vs Robo-Police), drawn over the board; tap to skip. */
+    private FrameLayout battleRoot;
+    private BattleView battleView;
+
+    private void battle() {
+        if (battleView != null || battleRoot == null) return;
+        battleView = new BattleView(this, getDrawable(R.drawable.fox), () -> {
+            if (battleView != null) battleRoot.removeView(battleView);
+            battleView = null;
+        });
+        battleRoot.addView(battleView, new FrameLayout.LayoutParams(-1, -1));
+    }
 
     private Mischief mischief;
     private TextView buddyChip;
