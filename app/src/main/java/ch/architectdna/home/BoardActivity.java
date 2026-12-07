@@ -62,7 +62,7 @@ public class BoardActivity extends Activity {
     private TextView title;
     private String boardId;
     private final List<View> colourDots = new ArrayList<>(), widthChips = new ArrayList<>();
-    private TextView eraserChip;
+    private TextView eraserChip, snapChip;
 
     /* ---------- strokes ---------- */
 
@@ -87,6 +87,7 @@ public class BoardActivity extends Activity {
     private int colour;
     private float width = 4;
     private boolean eraser;
+    private boolean snap;        // GLATT: clean up rough circles, lines and boxes when the pen lifts
 
     @Override
     protected void onCreate(Bundle state) {
@@ -230,6 +231,13 @@ public class BoardActivity extends Activity {
             paintTools();
         });
         row2.addView(eraserChip);
+        snapChip = chipView("◯ GLATT");
+        snapChip.setOnClickListener(v -> {
+            snap = !snap;
+            paintTools();
+            Toast.makeText(this, snap ? L.t("Formen werden geglättet") : L.t("Formen-Glätten aus"), Toast.LENGTH_SHORT).show();
+        });
+        row2.addView(snapChip);
         TextView undo = chipView("↶");
         undo.setOnClickListener(v -> {
             if (strokes.isEmpty()) return;
@@ -815,6 +823,7 @@ public class BoardActivity extends Activity {
         }
         for (View v : widthChips) styleChip((TextView) v, (Float) v.getTag() == width);
         styleChip(eraserChip, eraser);
+        if (snapChip != null) styleChip(snapChip, snap);
     }
 
     private void styleChip(TextView t, boolean on) {
@@ -1331,6 +1340,7 @@ public class BoardActivity extends Activity {
                 }
                 invalidate();
             } else if ((a == MotionEvent.ACTION_UP) && current != null) {
+                if (snap && !current.eraser) beautify(current);
                 strokes.add(current);
                 redo.clear();
                 cacheCanvas.save();
@@ -1359,6 +1369,72 @@ public class BoardActivity extends Activity {
             float pr = stylus ? Math.max(0.05f, Math.min(1f, pressure)) : 0.5f;   // fingers: even line
             current.add(tmp[0], tmp[1], pr);
         }
+    }
+
+    /* ---------- GLATT: tidy a rough shape into a clean one ---------- */
+
+    /** If the just-drawn stroke clearly is a circle/ellipse, a straight line or a box, replace its
+     *  points with the clean geometry. Anything that doesn't clearly match (handwriting!) is left as is. */
+    private void beautify(Stroke s) {
+        int m = s.n / 3;
+        if (m < 8) return;
+        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+        for (int i = 0; i < m; i++) {
+            float x = s.pts[i * 3], y = s.pts[i * 3 + 1];
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+            minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        }
+        float w = maxX - minX, h = maxY - minY, diag = (float) Math.hypot(w, h);
+        if (diag < dp(24) / board.zoom) return;                 // tiny: a dot or a letter part — leave it
+        float x0 = s.pts[0], y0 = s.pts[1], x1 = s.pts[(m - 1) * 3], y1 = s.pts[(m - 1) * 3 + 1];
+        boolean closed = (float) Math.hypot(x1 - x0, y1 - y0) < 0.30f * diag;
+
+        if (!closed) {                                           // open: only snap a near-straight line
+            float len = (float) Math.hypot(x1 - x0, y1 - y0);
+            if (len > 0.60f * diag) {
+                float dev = 0;
+                for (int i = 0; i < m; i++) dev = Math.max(dev, pointToLine(s.pts[i * 3], s.pts[i * 3 + 1], x0, y0, x1, y1));
+                if (dev < 0.06f * len) setPts(s, new float[]{x0, y0, x1, y1});
+            }
+            return;                                             // open and not straight → handwriting, leave alone
+        }
+        float cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, rx = w / 2, ry = h / 2;
+        if (rx < 1 || ry < 1) return;
+        double em = 0, ev = 0; float[] q = new float[m];
+        for (int i = 0; i < m; i++) {
+            float nx = (s.pts[i * 3] - cx) / rx, ny = (s.pts[i * 3 + 1] - cy) / ry;
+            q[i] = (float) Math.sqrt(nx * nx + ny * ny); em += q[i];
+        }
+        em /= m;
+        for (int i = 0; i < m; i++) ev += (q[i] - em) * (q[i] - em);
+        if (em > 0.80 && em < 1.20 && Math.sqrt(ev / m) < 0.18) { setPts(s, ellipse(cx, cy, rx, ry)); return; }
+
+        int off = 0;                                            // rectangle: every point hugs a bbox edge
+        for (int i = 0; i < m; i++) {
+            float x = s.pts[i * 3], y = s.pts[i * 3 + 1];
+            float de = Math.min(Math.min(Math.abs(x - minX), Math.abs(x - maxX)), Math.min(Math.abs(y - minY), Math.abs(y - maxY)));
+            if (de > 0.12f * diag) off++;
+        }
+        if (off < m * 0.06f) setPts(s, new float[]{minX, minY, maxX, minY, maxX, maxY, minX, maxY, minX, minY});
+    }
+
+    private static void setPts(Stroke s, float[] xy) {
+        int pairs = xy.length / 2;
+        s.pts = new float[pairs * 3]; s.n = pairs * 3;
+        for (int i = 0; i < pairs; i++) { s.pts[i * 3] = xy[i * 2]; s.pts[i * 3 + 1] = xy[i * 2 + 1]; s.pts[i * 3 + 2] = 0.6f; }
+    }
+
+    private static float[] ellipse(float cx, float cy, float rx, float ry) {
+        int K = 56; float[] o = new float[(K + 1) * 2];
+        for (int i = 0; i <= K; i++) { double a = 2 * Math.PI * i / K; o[i * 2] = cx + (float) Math.cos(a) * rx; o[i * 2 + 1] = cy + (float) Math.sin(a) * ry; }
+        return o;
+    }
+
+    private static float pointToLine(float px, float py, float ax, float ay, float bx, float by) {
+        float dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+        if (L < 1e-3f) return (float) Math.hypot(px - ax, py - ay);
+        float t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L));
+        return (float) Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
     /* ---------- pictures ---------- */
