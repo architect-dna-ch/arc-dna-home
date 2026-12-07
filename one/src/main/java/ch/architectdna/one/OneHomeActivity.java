@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -199,6 +200,7 @@ public class OneHomeActivity extends Activity {
     private FrameLayout drawer;
     private EditText search;
     private LinearLayout appList;
+    private FrameLayout drawerBody;
     private LinearLayout dockRow;
     private int pickSlot = -1;                 // choosing an app for a dock slot (Launcher 6)
     private View dayBar;
@@ -1288,7 +1290,7 @@ public class OneHomeActivity extends Activity {
 
     private void buildDrawer() {
         drawer = new FrameLayout(this);
-        drawer.setBackgroundColor((0xF5 << 24) | (BG & 0xFFFFFF));
+        drawer.setBackgroundColor(BG);
         drawer.setClickable(true);
         drawer.setVisibility(View.GONE);
         LinearLayout c = new LinearLayout(this);
@@ -1314,12 +1316,9 @@ public class OneHomeActivity extends Activity {
         search.setOnEditorActionListener((v, id, e) -> { searchEnter(); return true; });   // Enter: first match, else web
         c.addView(search, new LinearLayout.LayoutParams(-1, -2));
 
-        ScrollView sv = new ScrollView(this);
-        appList = new LinearLayout(this);
-        appList.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(appList);
+        drawerBody = new FrameLayout(this);
         LinearLayout.LayoutParams svl = new LinearLayout.LayoutParams(-1, 0, 1f); svl.topMargin = dp(10);
-        c.addView(sv, svl);
+        c.addView(drawerBody, svl);
 
         root.addView(drawer, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -1503,7 +1502,7 @@ public class OneHomeActivity extends Activity {
         return Math.max(4, Math.min(10, (int) (wdp / 104)));
     }
 
-    /** Lays the cells out in rows across the whole width. */
+    /** Search results / picking: icons in rows across the whole width. */
     private void grid(List<View> cells) {
         int cols = columns();
         LinearLayout row = null;
@@ -1523,8 +1522,6 @@ public class OneHomeActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(dp(4), dp(8), dp(4), dp(8));
-        GradientDrawable press = new GradientDrawable(); press.setCornerRadius(dp(14)); press.setColor(0);
-        c.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22FFFFFF), press, press));
         c.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
         TextView t = text(12, INK, Typeface.DEFAULT);
         t.setText(label); t.setGravity(Gravity.CENTER); t.setMaxLines(2); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1543,83 +1540,269 @@ public class OneHomeActivity extends Activity {
         return c;
     }
 
-    /** A folder tile: a rounded square with up to 3×3 little icons, like a Windows-10 tile folder. */
-    private View folderCell(final String name, List<App> in) {
-        android.widget.GridLayout g = new android.widget.GridLayout(this);
-        g.setColumnCount(3);
-        g.setPadding(dp(5), dp(5), dp(5), dp(5));
-        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(dp(14)); bg.setColor(CARD); bg.setStroke(dp(1), LINE);
-        g.setBackground(bg);
-        for (int i = 0; i < Math.min(9, in.size()); i++) {
-            ImageView m = new ImageView(this);
-            if (in.get(i).icon != null) m.setImageDrawable(in.get(i).icon);
-            android.widget.GridLayout.LayoutParams gl = new android.widget.GridLayout.LayoutParams();
-            gl.width = dp(13); gl.height = dp(13); gl.setMargins(dp(1), dp(1), dp(1), dp(1));
-            g.addView(m, gl);
+    /* ---------- Start screen: Windows-10 tiles in groups, the A–Z list on the left ---------- */
+
+    private static final int[] ACCENTS = {0xFFB5271E, 0xFF0063B1, 0xFF00796B, 0xFF6B3FA0, 0xFFCA5010, 0xFF2D7D9A, 0xFF8E8CD8, 0xFF498205, 0xFFC30052, 0xFF515C6B};
+    private final java.util.Map<String, Integer> tileCol = new java.util.HashMap<>();
+    private final java.util.Map<String, Long> installed = new java.util.HashMap<>();
+
+    /** The tile colour: the icon's strongest colour, or an accent when the icon is mostly white/grey. */
+    private int tileColour(App a) {
+        String k = key(a);
+        Integer c = tileCol.get(k);
+        if (c != null) return c;
+        int out = ACCENTS[Math.abs(k.hashCode()) % ACCENTS.length];
+        try {
+            if (a.icon != null) {
+                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(b);
+                a.icon.setBounds(0, 0, 24, 24);
+                a.icon.draw(cv);
+                float[] hsv = new float[3];
+                double r = 0, g = 0, bl = 0, n = 0;
+                for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
+                    int px = b.getPixel(x, y);
+                    if (Color.alpha(px) < 200) continue;
+                    Color.colorToHSV(px, hsv);
+                    if (hsv[1] < 0.35f || hsv[2] < 0.25f) continue;
+                    double wgt = hsv[1] * hsv[2];
+                    r += Color.red(px) * wgt; g += Color.green(px) * wgt; bl += Color.blue(px) * wgt; n += wgt;
+                }
+                if (n > 8) {
+                    int avg = Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
+                    Color.colorToHSV(avg, hsv);
+                    hsv[1] = Math.min(1f, hsv[1] * 1.1f);
+                    hsv[2] = Math.min(0.78f, Math.max(0.45f, hsv[2] * 0.85f));
+                    out = Color.HSVToColor(hsv);
+                }
+            }
+        } catch (Exception ignored) { }
+        tileCol.put(k, out);
+        return out;
+    }
+
+    /** 0 small 1×1, 1 medium 2×2, 2 wide 4×2, 3 large 4×4 (units of a 6-wide group). */
+    private int tileSize(String k, int idx, boolean first) {
+        int d = first && idx == 0 ? 3 : idx == 0 ? 2 : 1;
+        return prefs.getInt("ts_" + k, d);
+    }
+
+    private long installedAt(App a) {
+        Long v = installed.get(a.pkg);
+        if (v == null) {
+            try { v = getPackageManager().getPackageInfo(a.pkg, 0).firstInstallTime; } catch (Exception e) { v = 0L; }
+            installed.put(a.pkg, v);
         }
-        LinearLayout c = cell(g, name, in.size() + " Apps");
-        c.setOnClickListener(v -> { tick(v); openFolder = name; fillApps(); });
-        c.setOnLongClickListener(v -> { folderActions(name); return true; });
-        return c;
+        return v;
+    }
+
+    /** First run: sensible groups from what is installed (only once; then they are yours). */
+    private void autoGroups() {
+        if (prefs.getBoolean("groups_v1", false) || apps.isEmpty()) return;
+        JSONObject f = folders();
+        String[][] rules = {
+            {"Kommunikation", "whatsapp|telegram|proton|contacts|dialer|messag|mms|signal|mail|thunderbird|teams|discord"},
+            {"Medien", "camera|music|video|youtube|spotify|edjing|photos|gallery|player|podcast|netflix|soundcloud|dj"},
+            {"Google", "^com\\.google|^com\\.android\\.chrome"},
+            {"Werkzeuge", "calculator|calendar|clock|deskclock|files|documents|downloads|settings|notes|keep|drive|docs|translate|maps"}};
+        try {
+            for (String[] r : rules) {
+                java.util.regex.Pattern p = java.util.regex.Pattern.compile(r[1]);
+                JSONArray a = new JSONArray();
+                for (App x : apps) if (folderOf(f, key(x)) == null && p.matcher(x.pkg.toLowerCase(Locale.ROOT)).find()) a.put(key(x));
+                if (a.length() >= 2) f.put(r[0], a);
+            }
+        } catch (Exception ignored) { }
+        saveFolders(f);
+        prefs.edit().putBoolean("groups_v1", true).apply();
+    }
+
+    private View tile(final App a, int size, int unit, int gap) {
+        int w = size == 0 ? 1 : size == 1 ? 2 : 4, h = size == 0 ? 1 : size == 3 ? 4 : 2;
+        FrameLayout t = new FrameLayout(this);
+        int col = tileColour(a);
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(col); bg.setCornerRadius(dp(4));
+        GradientDrawable pressed = new GradientDrawable(); pressed.setColor(0xFFFFFFFF); pressed.setCornerRadius(dp(4));
+        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44FFFFFF), bg, pressed));
+        int pw = w * unit + (w - 1) * gap, ph = h * unit + (h - 1) * gap;
+        ImageView ic = new ImageView(this);
+        if (a.icon != null) ic.setImageDrawable(a.icon);
+        int is = size == 0 ? (int) (unit * 0.62f) : size == 3 ? (int) (unit * 1.5f) : (int) (unit * 0.82f);
+        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(is, is, Gravity.CENTER);
+        if (size != 0) il.bottomMargin = dp(8);
+        t.addView(ic, il);
+        if (size != 0) {
+            TextView l = text(size == 1 ? 11 : 12, 0xFFFFFFFF, Typeface.DEFAULT);
+            l.setText(a.label); l.setSingleLine(true); l.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
+            l.setPadding(dp(7), 0, dp(7), dp(5));
+            t.addView(l, ll);
+        }
+        t.setOnClickListener(v -> { tick(v); choose(a); });
+        t.setOnLongClickListener(v -> { tileActions(a); return true; });
+        t.setLayoutParams(new FrameLayout.LayoutParams(pw, ph));
+        return t;
+    }
+
+    /** One group: a header and its tiles packed into a 6-unit-wide grid. Returns its height in px. */
+    private int group(LinearLayout into, final String name, List<App> list, int width, boolean dynamic) {
+        int gap = dp(4), unit = (width - 5 * gap) / 6;
+        TextView h = text(13, INK, Typeface.DEFAULT_BOLD);
+        h.setText(name);
+        h.setPadding(dp(2), dp(14), 0, dp(8));
+        if (!dynamic) {
+            h.setOnClickListener(v -> askName(name, nn -> renameFolder(name, nn)));
+            h.setOnLongClickListener(v -> { folderActions(name); return true; });
+        }
+        into.addView(h);
+        FrameLayout box = new FrameLayout(this);
+        List<boolean[]> occ = new ArrayList<>();
+        int rows = 0;
+        for (int i = 0; i < list.size(); i++) {
+            App a = list.get(i);
+            int size = tileSize(key(a), i, dynamic);
+            int w = size == 0 ? 1 : size == 1 ? 2 : 4, hh = size == 0 ? 1 : size == 3 ? 4 : 2;
+            int pr = -1, pc = -1;
+            for (int r = 0; pr < 0; r++) {
+                while (occ.size() < r + hh) occ.add(new boolean[6]);
+                for (int c = 0; c + w <= 6 && pr < 0; c++) {
+                    boolean free = true;
+                    for (int y = r; y < r + hh && free; y++) for (int x = c; x < c + w; x++) if (occ.get(y)[x]) { free = false; break; }
+                    if (free) { pr = r; pc = c; }
+                }
+            }
+            for (int y = pr; y < pr + hh; y++) for (int x = pc; x < pc + w; x++) occ.get(y)[x] = true;
+            rows = Math.max(rows, pr + hh);
+            View t = tile(a, size, unit, gap);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) t.getLayoutParams();
+            lp.leftMargin = pc * (unit + gap);
+            lp.topMargin = pr * (unit + gap);
+            box.addView(t, lp);
+        }
+        int hpx = rows * unit + Math.max(0, rows - 1) * gap;
+        into.addView(box, new LinearLayout.LayoutParams(width, hpx));
+        return hpx + dp(44);
+    }
+
+    /** The A–Z list (left pane on a tablet, under the tiles on a phone). */
+    private void azList(LinearLayout into) {
+        List<App> most = suggested(6);
+        if (!most.isEmpty()) {
+            into.addView(section(L.t("Meistgenutzt")));
+            for (App a : most) into.addView(listRow(a));
+        }
+        List<App> recent = new ArrayList<>(apps);
+        Collections.sort(recent, (x, y) -> Long.compare(installedAt(y), installedAt(x)));
+        into.addView(section(L.t("Zuletzt hinzugefügt")));
+        for (int i = 0; i < Math.min(3, recent.size()); i++) into.addView(listRow(recent.get(i)));
+        into.addView(section(L.t("Alle Apps")));
+        String letter = "";
+        for (App a : apps) {
+            String l = a.label.isEmpty() ? "#" : a.label.substring(0, 1).toUpperCase(Locale.GERMAN);
+            if (!Character.isLetter(l.charAt(0))) l = "#";
+            if (!l.equals(letter)) {
+                letter = l;
+                TextView h = text(15, RUST, Typeface.DEFAULT_BOLD);
+                h.setText(l);
+                h.setPadding(dp(8), dp(12), 0, dp(2));
+                into.addView(h);
+            }
+            into.addView(listRow(a));
+        }
+    }
+
+    private View listRow(final App a) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        ImageView ic = new ImageView(this);
+        if (a.icon != null) ic.setImageDrawable(a.icon);
+        GradientDrawable ib = new GradientDrawable(); ib.setColor(tileColour(a)); ib.setCornerRadius(dp(3));
+        ic.setBackground(ib);
+        ic.setPadding(dp(4), dp(4), dp(4), dp(4));
+        row.addView(ic, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView t = text(14, INK, Typeface.DEFAULT);
+        t.setText(a.label); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(dp(12), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setOnClickListener(v -> { tick(v); choose(a); });
+        row.setOnLongClickListener(v -> { appActions(a, null); return true; });
+        return row;
+    }
+
+    private ScrollView scroller(LinearLayout content) {
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(content);
+        return sv;
     }
 
     private void fillApps() {
-        appList.removeAllViews();
+        drawerBody.removeAllViews();
+        appList = new LinearLayout(this);
+        appList.setOrientation(LinearLayout.VERTICAL);
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        JSONObject f = folders();
         if (!q.isEmpty() || pickSlot >= 0) {                     // searching / picking: everything, flat
-            openFolder = null;
+            drawerBody.addView(scroller(appList), new FrameLayout.LayoutParams(-1, -1));
             List<View> cells = new ArrayList<>();
             for (App a : matches(q)) { cells.add(appCell(a)); if (cells.size() >= 120) break; }
             grid(cells);
             if (cells.isEmpty()) empty();
             return;
         }
-        if (openFolder != null && f.has(openFolder)) {           // inside a folder
-            LinearLayout head = new LinearLayout(this);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(0, dp(10), 0, dp(6));
-            TextView back = pill("← " + L.t("Alle Apps"), CARD, INK);
-            back.setOnClickListener(v -> { tick(v); openFolder = null; fillApps(); });
-            head.addView(back);
-            TextView nm = text(22, INK, Typeface.DEFAULT_BOLD);
-            nm.setText("  " + openFolder);
-            head.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView edit = pill("✎", CARD, INK);
-            edit.setOnClickListener(v -> folderActions(openFolder));
-            head.addView(edit);
-            appList.addView(head);
-            List<View> cells = new ArrayList<>();
-            for (App a : appsIn(f, openFolder)) cells.add(appCell(a));
-            grid(cells);
-            return;
-        }
+        if (apps.isEmpty()) { drawerBody.addView(scroller(appList)); empty(); return; }
+        autoGroups();
         openFolder = null;
-        List<App> top = suggested(columns());
-        if (!top.isEmpty()) {
-            appList.addView(section(L.t("Jetzt oft")));
-            List<View> cells = new ArrayList<>();
-            for (App a : top) cells.add(appCell(a));
-            grid(cells);
+        JSONObject f = folders();
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        boolean wide = dm.widthPixels > dm.heightPixels && dm.widthPixels / dm.density > 700;
+        int total = dm.widthPixels - dp(40);
+        int leftW = wide ? (int) (total * 0.24f) : 0, rightW = total - leftW - (wide ? dp(20) : 0);
+
+        LinearLayout split = new LinearLayout(this);
+        drawerBody.addView(split, new FrameLayout.LayoutParams(-1, -1));
+        if (wide) {
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            azList(left);
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(leftW, -1); ll.rightMargin = dp(20);
+            split.addView(scroller(left), ll);
         }
-        List<View> cells = new ArrayList<>();
+        // tile groups flow into as many columns as fit, each column as tall as needed (masonry)
+        int gapG = dp(22), cols = Math.max(1, (rightW + gapG) / (dp(300) + gapG));
+        int groupW = (rightW - (cols - 1) * gapG) / cols;
+        LinearLayout colsRow = new LinearLayout(this);
+        LinearLayout[] colV = new LinearLayout[cols];
+        int[] colH = new int[cols];
+        for (int i = 0; i < cols; i++) {
+            colV[i] = new LinearLayout(this);
+            colV[i].setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(groupW, -2);
+            if (i < cols - 1) cl.rightMargin = gapG;
+            colsRow.addView(colV[i], cl);
+        }
+        List<Object[]> groups = new ArrayList<>();
+        List<App> top = suggested(5);
+        if (!top.isEmpty()) groups.add(new Object[]{L.t("Jetzt oft"), top, true});
         java.util.Iterator<String> it = f.keys();
         while (it.hasNext()) {
             String n = it.next();
             List<App> in = appsIn(f, n);
-            if (!in.isEmpty()) cells.add(folderCell(n, in));
+            if (!in.isEmpty()) groups.add(new Object[]{n, in, false});
         }
-        if (!cells.isEmpty()) { appList.addView(section(L.t("Ordner"))); grid(cells); }
-        cells = new ArrayList<>();
-        for (App a : apps) if (folderOf(f, key(a)) == null) cells.add(appCell(a));
-        appList.addView(section(L.t("Alle Apps")));
-        grid(cells);
+        for (Object[] g : groups) {
+            int k = 0;
+            for (int i = 1; i < cols; i++) if (colH[i] < colH[k]) k = i;
+            @SuppressWarnings("unchecked") List<App> l = (List<App>) g[1];
+            colH[k] += group(colV[k], (String) g[0], l, groupW, (Boolean) g[2]);
+        }
+        appList.addView(colsRow);
         TextView hint = text(11, INK3, Typeface.DEFAULT);
-        hint.setText(L.t("App lang drücken = in einen Ordner legen"));
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, dp(14), 0, dp(20));
+        hint.setText(L.t("App lang drücken = an Start anheften · Gruppenname tippen = umbenennen"));
+        hint.setPadding(dp(2), dp(18), 0, dp(20));
         appList.addView(hint);
-        if (apps.isEmpty()) empty();
+        if (!wide) azList(appList);
+        split.addView(scroller(appList), new LinearLayout.LayoutParams(0, -1, 1f));
     }
 
     private void empty() {
@@ -1629,8 +1812,48 @@ public class OneHomeActivity extends Activity {
         appList.addView(e);
     }
 
+    private void renameFolder(String name, String nn) {
+        JSONObject f = folders(), out = new JSONObject();
+        java.util.Iterator<String> it = f.keys();
+        try { while (it.hasNext()) { String k = it.next(); out.put(k.equals(name) ? nn : k, f.get(k)); } } catch (Exception ignored) { }
+        saveFolders(out);
+        fillApps();
+    }
+
+    /** Long-press a tile: size, group, unpin, plus the usual. */
+    private void tileActions(App a) {
+        getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        boolean pinned = folderOf(folders(), key(a)) != null;
+        List<String> items = new ArrayList<>();
+        items.add(L.t("Grösse ändern …"));
+        items.add(L.t("In andere Gruppe …"));
+        if (pinned) items.add(L.t("Von Start lösen"));
+        items.add(L.t("Ins Dock"));
+        items.add(L.t("App-Info"));
+        new android.app.AlertDialog.Builder(this).setTitle(a.label).setItems(items.toArray(new String[0]), (d, w) -> {
+            String it = items.get(w);
+            if (w == 0) {
+                String[] sz = {L.t("Klein"), L.t("Mittel"), L.t("Breit"), L.t("Gross")};
+                new android.app.AlertDialog.Builder(this).setTitle(L.t("Grösse")).setItems(sz, (d2, w2) -> {
+                    prefs.edit().putInt("ts_" + key(a), w2).apply();
+                    fillApps();
+                }).show();
+            } else if (w == 1) pickFolder(a);
+            else if (it.equals(L.t("Von Start lösen"))) moveTo(a, null);
+            else if (it.equals(L.t("Ins Dock"))) {
+                int free = 0;
+                for (int i = 0; i < 4; i++) if (prefs.getString("dock" + i, "").isEmpty()) { free = i; break; }
+                prefs.edit().putString("dock" + free, key(a)).apply();
+                renderDock();
+                Toast.makeText(this, a.label + L.t(" ist jetzt im Dock"), Toast.LENGTH_SHORT).show();
+            } else try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) { }
+        }).show();
+    }
+
     private void folderActions(String name) {
-        String[] items = {L.t("Umbenennen"), L.t("Ordner auflösen")};
+        String[] items = {L.t("Umbenennen"), L.t("Gruppe auflösen")};
         new android.app.AlertDialog.Builder(this).setTitle(name).setItems(items, (d, w) -> {
             if (w == 0) askName(name, nn -> {
                 JSONObject f = folders(), out = new JSONObject();
@@ -1655,9 +1878,9 @@ public class OneHomeActivity extends Activity {
     private void askName(String preset, NameDone done) {
         EditText e = new EditText(this);
         e.setSingleLine(true);
-        e.setHint(L.t("Name des Ordners"));
+        e.setHint(L.t("Name der Gruppe"));
         if (preset != null) { e.setText(preset); e.setSelectAllOnFocus(true); }
-        new android.app.AlertDialog.Builder(this).setTitle(L.t("Ordner")).setView(e)
+        new android.app.AlertDialog.Builder(this).setTitle(L.t("Gruppe")).setView(e)
             .setPositiveButton("OK", (d, w) -> { String n = e.getText().toString().trim(); if (!n.isEmpty()) done.done(n); })
             .setNegativeButton(L.t("Abbrechen"), null).show();
     }
@@ -1669,8 +1892,8 @@ public class OneHomeActivity extends Activity {
         while (it.hasNext()) names.add(it.next());
         String cur = folderOf(f, key(a));
         List<String> items = new ArrayList<>();
-        items.add(L.t("+ Neuer Ordner"));
-        if (cur != null) items.add(L.t("Aus dem Ordner nehmen"));
+        items.add(L.t("+ Neue Gruppe"));
+        if (cur != null) items.add(L.t("Von Start lösen"));
         for (String n : names) if (!n.equals(cur)) items.add("📁 " + n);
         new android.app.AlertDialog.Builder(this).setTitle(a.label).setItems(items.toArray(new String[0]), (d, w) -> {
             String it2 = items.get(w);
@@ -1704,7 +1927,7 @@ public class OneHomeActivity extends Activity {
     /** Long-press an app: dock, folder, info, uninstall. */
     private void appActions(App a, LinearLayout host) {
         getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        String[] items = {L.t("Ins Dock"), L.t("📁 In Ordner …"), L.t("App-Info"), L.t("Löschen")};
+        String[] items = {L.t("Ins Dock"), L.t("📌 An Start anheften …"), L.t("App-Info"), L.t("Löschen")};
         new android.app.AlertDialog.Builder(this).setTitle(a.label).setItems(items, (d, w) -> {
             if (w == 0) {
                 int free = 0;
