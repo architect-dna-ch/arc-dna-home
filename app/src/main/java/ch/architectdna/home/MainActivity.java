@@ -6583,7 +6583,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
         if (music != null) music.start();
         updater.check(false);
         Sensor acc = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (acc != null) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI);
+        if (acc != null) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_NORMAL);   // shake only — 60 Hz was wasteful
         Sensor lightSensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         if (lightSensor != null) sensors.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
         Sensor near = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY);

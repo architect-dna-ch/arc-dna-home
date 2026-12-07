@@ -92,14 +92,20 @@ public class MediaListener extends NotificationListenerService {
         BtSync.startServer(this);
         TreasureSync.startServer(this);   // phone↔tablet encrypted vault backup
         BtRemote.startServer(this);      // the phone can steer this device's music (ARC Remote)
-        ArcTap.start(this);              // tap the phone to the tablet to sync (magnetometer + bump)
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        if (pm == null || pm.isInteractive()) ArcTap.start(this);   // magnetometer only while the screen is on (see battery receiver)
         TagWatch.start(this);            // ARC Tag: tell me when someone else found my wallet
     }
 
     private final android.content.BroadcastReceiver battery = new android.content.BroadcastReceiver() {
         @Override
         public void onReceive(android.content.Context c, android.content.Intent i) {
-            android.content.Intent b = android.content.Intent.ACTION_BATTERY_CHANGED.equals(i.getAction()) ? i : null;
+            String a = i.getAction();
+            // ARC·Tap's magnetometer only needs to listen while the screen is on — you can't
+            // tap-to-sync a dark tablet. Letting it run 24/7 was the biggest idle battery drain.
+            if (android.content.Intent.ACTION_SCREEN_OFF.equals(a)) { ArcTap.stop(); return; }
+            if (android.content.Intent.ACTION_SCREEN_ON.equals(a)) { ArcTap.start(MediaListener.this); return; }
+            android.content.Intent b = android.content.Intent.ACTION_BATTERY_CHANGED.equals(a) ? i : null;
             android.content.Context app = c.getApplicationContext();
             new Thread(() -> BatteryLog.sample(app, b), "arc-battery-log").start();
             LowPower.stale();
