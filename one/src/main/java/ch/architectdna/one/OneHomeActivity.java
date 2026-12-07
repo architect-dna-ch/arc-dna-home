@@ -547,7 +547,8 @@ public class OneHomeActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (calm != null) { closeCalm(); return; }
-        if (drawer.getVisibility() == View.VISIBLE) closeDrawer();
+        if (drawer.getVisibility() == View.VISIBLE && openFolder != null) { openFolder = null; fillApps(); }
+        else if (drawer.getVisibility() == View.VISIBLE) closeDrawer();
         else if (editor.getVisibility() == View.VISIBLE) saveEditor();
         // a home screen has nowhere to go back to
     }
@@ -1326,6 +1327,7 @@ public class OneHomeActivity extends Activity {
     private void openDrawer() {
         if (editor.getVisibility() == View.VISIBLE) saveEditor();
         search.setText("");
+        openFolder = null;
         fillApps();
         drawer.setVisibility(View.VISIBLE);
         search.requestFocus();
@@ -1435,60 +1437,247 @@ public class OneHomeActivity extends Activity {
         return out;
     }
 
+    /* ---------- grid + folders (Windows-10 style groups) ---------- */
+
+    private String openFolder;            // folder shown in the drawer, null = all
+
+    /** Folders: name → app keys, in prefs as JSON (order kept). First time: the ARC apps get their own folder. */
+    private JSONObject folders() {
+        String raw = prefs.getString("folders", null);
+        if (raw == null) {
+            JSONObject f = new JSONObject();
+            JSONArray arc = new JSONArray();
+            for (App a : apps) if (a.label.startsWith("ARC")) arc.put(key(a));
+            try { if (arc.length() >= 2) f.put("ARC", arc); } catch (Exception ignored) { }
+            if (!apps.isEmpty()) prefs.edit().putString("folders", f.toString()).apply();
+            return f;
+        }
+        try { return new JSONObject(raw); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    private void saveFolders(JSONObject f) { prefs.edit().putString("folders", f.toString()).apply(); }
+
+    private String folderOf(JSONObject f, String k) {
+        java.util.Iterator<String> it = f.keys();
+        while (it.hasNext()) {
+            String n = it.next();
+            JSONArray a = f.optJSONArray(n);
+            if (a != null) for (int i = 0; i < a.length(); i++) if (k.equals(a.optString(i))) return n;
+        }
+        return null;
+    }
+
+    private List<App> appsIn(JSONObject f, String name) {
+        List<App> out = new ArrayList<>();
+        JSONArray a = f.optJSONArray(name);
+        if (a != null) for (int i = 0; i < a.length(); i++) { App x = byKey(a.optString(i)); if (x != null) out.add(x); }
+        Collections.sort(out, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        return out;
+    }
+
+    private void moveTo(App app, String folder) {
+        JSONObject f = folders();
+        String k = key(app);
+        java.util.Iterator<String> it = f.keys();
+        List<String> names = new ArrayList<>();
+        while (it.hasNext()) names.add(it.next());
+        try {
+            for (String n : names) {
+                JSONArray a = f.optJSONArray(n), b = new JSONArray();
+                if (a == null) continue;
+                for (int i = 0; i < a.length(); i++) if (!k.equals(a.optString(i))) b.put(a.optString(i));
+                if (b.length() == 0 && !n.equals(folder)) f.remove(n); else f.put(n, b);
+            }
+            if (folder != null) {
+                JSONArray a = f.optJSONArray(folder);
+                if (a == null) { a = new JSONArray(); f.put(folder, a); }
+                a.put(k);
+            }
+        } catch (Exception ignored) { }
+        saveFolders(f);
+        fillApps();
+    }
+
+    private int columns() {
+        float wdp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        return Math.max(4, Math.min(10, (int) (wdp / 104)));
+    }
+
+    /** Lays the cells out in rows across the whole width. */
+    private void grid(List<View> cells) {
+        int cols = columns();
+        LinearLayout row = null;
+        for (int i = 0; i < cells.size(); i++) {
+            if (i % cols == 0) {
+                row = new LinearLayout(this);
+                row.setPadding(0, dp(4), 0, dp(4));
+                appList.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            row.addView(cells.get(i), new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        if (row != null) for (int i = cells.size() % cols; i > 0 && i < cols; i++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+    }
+
+    private LinearLayout cell(View icon, String label, String sub) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(dp(4), dp(8), dp(4), dp(8));
+        GradientDrawable press = new GradientDrawable(); press.setCornerRadius(dp(14)); press.setColor(0);
+        c.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22FFFFFF), press, press));
+        c.addView(icon, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView t = text(12, INK, Typeface.DEFAULT);
+        t.setText(label); t.setGravity(Gravity.CENTER); t.setMaxLines(2); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(0, dp(6), 0, 0);
+        c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        if (sub != null) { TextView u = text(10, INK3, Typeface.DEFAULT); u.setText(sub); u.setGravity(Gravity.CENTER); c.addView(u, new LinearLayout.LayoutParams(-1, -2)); }
+        return c;
+    }
+
+    private View appCell(final App a) {
+        ImageView ic = new ImageView(this);
+        if (a.icon != null) ic.setImageDrawable(a.icon);
+        LinearLayout c = cell(ic, a.label, null);
+        c.setOnClickListener(v -> { tick(v); choose(a); });
+        c.setOnLongClickListener(v -> { appActions(a, null); return true; });
+        return c;
+    }
+
+    /** A folder tile: a rounded square with up to 3×3 little icons, like a Windows-10 tile folder. */
+    private View folderCell(final String name, List<App> in) {
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(3);
+        g.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(dp(14)); bg.setColor(CARD); bg.setStroke(dp(1), LINE);
+        g.setBackground(bg);
+        for (int i = 0; i < Math.min(9, in.size()); i++) {
+            ImageView m = new ImageView(this);
+            if (in.get(i).icon != null) m.setImageDrawable(in.get(i).icon);
+            android.widget.GridLayout.LayoutParams gl = new android.widget.GridLayout.LayoutParams();
+            gl.width = dp(13); gl.height = dp(13); gl.setMargins(dp(1), dp(1), dp(1), dp(1));
+            g.addView(m, gl);
+        }
+        LinearLayout c = cell(g, name, in.size() + " Apps");
+        c.setOnClickListener(v -> { tick(v); openFolder = name; fillApps(); });
+        c.setOnLongClickListener(v -> { folderActions(name); return true; });
+        return c;
+    }
+
     private void fillApps() {
         appList.removeAllViews();
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty() && pickSlot < 0) {
-            List<App> top = suggested(5);
-            if (!top.isEmpty()) {
-                appList.addView(section(L.t("Jetzt oft")));
-                LinearLayout r = new LinearLayout(this);
-                for (final App a : top) {
-                    LinearLayout c = new LinearLayout(this);
-                    c.setOrientation(LinearLayout.VERTICAL);
-                    c.setGravity(Gravity.CENTER);
-                    c.setPadding(0, dp(6), 0, dp(6));
-                    ImageView ic = new ImageView(this);
-                    if (a.icon != null) ic.setImageDrawable(a.icon);
-                    c.addView(ic, new LinearLayout.LayoutParams(dp(44), dp(44)));
-                    TextView t = text(11, INK2, Typeface.DEFAULT);
-                    t.setText(a.label); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setGravity(Gravity.CENTER);
-                    t.setPadding(dp(2), dp(4), dp(2), 0);
-                    c.addView(t, new LinearLayout.LayoutParams(-1, -2));
-                    c.setOnClickListener(v -> { tick(v); choose(a); });
-                    r.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
-                }
-                appList.addView(r);
-                appList.addView(section(L.t("Alle Apps")));
+        JSONObject f = folders();
+        if (!q.isEmpty() || pickSlot >= 0) {                     // searching / picking: everything, flat
+            openFolder = null;
+            List<View> cells = new ArrayList<>();
+            for (App a : matches(q)) { cells.add(appCell(a)); if (cells.size() >= 120) break; }
+            grid(cells);
+            if (cells.isEmpty()) empty();
+            return;
+        }
+        if (openFolder != null && f.has(openFolder)) {           // inside a folder
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(0, dp(10), 0, dp(6));
+            TextView back = pill("← " + L.t("Alle Apps"), CARD, INK);
+            back.setOnClickListener(v -> { tick(v); openFolder = null; fillApps(); });
+            head.addView(back);
+            TextView nm = text(22, INK, Typeface.DEFAULT_BOLD);
+            nm.setText("  " + openFolder);
+            head.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView edit = pill("✎", CARD, INK);
+            edit.setOnClickListener(v -> folderActions(openFolder));
+            head.addView(edit);
+            appList.addView(head);
+            List<View> cells = new ArrayList<>();
+            for (App a : appsIn(f, openFolder)) cells.add(appCell(a));
+            grid(cells);
+            return;
+        }
+        openFolder = null;
+        List<App> top = suggested(columns());
+        if (!top.isEmpty()) {
+            appList.addView(section(L.t("Jetzt oft")));
+            List<View> cells = new ArrayList<>();
+            for (App a : top) cells.add(appCell(a));
+            grid(cells);
+        }
+        List<View> cells = new ArrayList<>();
+        java.util.Iterator<String> it = f.keys();
+        while (it.hasNext()) {
+            String n = it.next();
+            List<App> in = appsIn(f, n);
+            if (!in.isEmpty()) cells.add(folderCell(n, in));
+        }
+        if (!cells.isEmpty()) { appList.addView(section(L.t("Ordner"))); grid(cells); }
+        cells = new ArrayList<>();
+        for (App a : apps) if (folderOf(f, key(a)) == null) cells.add(appCell(a));
+        appList.addView(section(L.t("Alle Apps")));
+        grid(cells);
+        TextView hint = text(11, INK3, Typeface.DEFAULT);
+        hint.setText(L.t("App lang drücken = in einen Ordner legen"));
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(14), 0, dp(20));
+        appList.addView(hint);
+        if (apps.isEmpty()) empty();
+    }
+
+    private void empty() {
+        TextView e = text(14, INK3, Typeface.DEFAULT);
+        e.setText(apps.isEmpty() ? L.t("Apps laden …") : L.t("Keine App gefunden. Enter = im Web suchen"));
+        e.setPadding(dp(6), dp(16), 0, 0);
+        appList.addView(e);
+    }
+
+    private void folderActions(String name) {
+        String[] items = {L.t("Umbenennen"), L.t("Ordner auflösen")};
+        new android.app.AlertDialog.Builder(this).setTitle(name).setItems(items, (d, w) -> {
+            if (w == 0) askName(name, nn -> {
+                JSONObject f = folders(), out = new JSONObject();
+                java.util.Iterator<String> it = f.keys();
+                try { while (it.hasNext()) { String k = it.next(); out.put(k.equals(name) ? nn : k, f.get(k)); } } catch (Exception ignored) { }
+                saveFolders(out);
+                if (name.equals(openFolder)) openFolder = nn;
+                fillApps();
+            });
+            else {
+                JSONObject f = folders();
+                f.remove(name);
+                saveFolders(f);
+                openFolder = null;
+                fillApps();
             }
-        }
-        List<App> m = matches(q);
-        int shown = 0;
-        for (final App a : m) {
-            final LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(6), dp(10), dp(6), dp(10));
-            ImageView ic = new ImageView(this);
-            if (a.icon != null) ic.setImageDrawable(a.icon);
-            row.addView(ic, new LinearLayout.LayoutParams(dp(38), dp(38)));
-            TextView t = text(16, INK, Typeface.DEFAULT);
-            t.setText(a.label);
-            t.setPadding(dp(14), 0, 0, 0);
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.setOnClickListener(v -> choose(a));
-            row.setOnLongClickListener(v -> { appActions(a, box); return true; });
-            box.addView(row);
-            appList.addView(box);
-            if (++shown >= 80) break;
-        }
-        if (shown == 0) {
-            TextView e = text(14, INK3, Typeface.DEFAULT);
-            e.setText(apps.isEmpty() ? L.t("Apps laden …") : L.t("Keine App gefunden. Enter = im Web suchen"));
-            e.setPadding(dp(6), dp(16), 0, 0);
-            appList.addView(e);
-        }
+        }).show();
+    }
+
+    private interface NameDone { void done(String name); }
+
+    private void askName(String preset, NameDone done) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setHint(L.t("Name des Ordners"));
+        if (preset != null) { e.setText(preset); e.setSelectAllOnFocus(true); }
+        new android.app.AlertDialog.Builder(this).setTitle(L.t("Ordner")).setView(e)
+            .setPositiveButton("OK", (d, w) -> { String n = e.getText().toString().trim(); if (!n.isEmpty()) done.done(n); })
+            .setNegativeButton(L.t("Abbrechen"), null).show();
+    }
+
+    private void pickFolder(App a) {
+        JSONObject f = folders();
+        List<String> names = new ArrayList<>();
+        java.util.Iterator<String> it = f.keys();
+        while (it.hasNext()) names.add(it.next());
+        String cur = folderOf(f, key(a));
+        List<String> items = new ArrayList<>();
+        items.add(L.t("+ Neuer Ordner"));
+        if (cur != null) items.add(L.t("Aus dem Ordner nehmen"));
+        for (String n : names) if (!n.equals(cur)) items.add("📁 " + n);
+        new android.app.AlertDialog.Builder(this).setTitle(a.label).setItems(items.toArray(new String[0]), (d, w) -> {
+            String it2 = items.get(w);
+            if (w == 0) askName(null, n -> moveTo(a, n));
+            else if (cur != null && w == 1) moveTo(a, null);
+            else moveTo(a, it2.substring(3));
+        }).show();
     }
 
     /** Enter in the search: the first match, or a web search when nothing matches. */
@@ -1512,38 +1701,24 @@ public class OneHomeActivity extends Activity {
         launch(a);
     }
 
-    /** Long-press an app: three plain actions right under it, no dialog (Launcher 6). */
+    /** Long-press an app: dock, folder, info, uninstall. */
     private void appActions(App a, LinearLayout host) {
-        host.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-        if (host.getTag() != null) { host.removeView((View) host.getTag()); host.setTag(null); return; }
-        final LinearLayout acts = new LinearLayout(this);
-        acts.setPadding(dp(6), 0, dp(6), dp(10));
-        String[][] ls = {{L.t("Ins Dock"), "dock"}, {L.t("App-Info"), "info"}, {L.t("Löschen"), "del"}};
-        for (final String[] l : ls) {
-            TextView b = pill(l[0], CARD, INK);
-            b.setSingleLine(true);
-            b.setOnClickListener(v -> {
-                tick(v);
-                if (l[1].equals("dock")) {
-                    int free = 0;
-                    for (int i = 0; i < 4; i++) if (prefs.getString("dock" + i, "").isEmpty()) { free = i; break; }
-                    prefs.edit().putString("dock" + free, key(a)).apply();
-                    renderDock();
-                    Toast.makeText(this, a.label + L.t(" ist jetzt im Dock"), Toast.LENGTH_SHORT).show();
-                } else {
-                    try {
-                        startActivity((l[1].equals("info")
-                            ? new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg))
-                            : new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + a.pkg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Exception ignored) { }
-                }
-                host.removeView(acts); host.setTag(null);
-            });
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, -2, 1f); bl.rightMargin = dp(6);
-            acts.addView(b, bl);
-        }
-        host.addView(acts);
-        host.setTag(acts);
+        getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        String[] items = {L.t("Ins Dock"), L.t("📁 In Ordner …"), L.t("App-Info"), L.t("Löschen")};
+        new android.app.AlertDialog.Builder(this).setTitle(a.label).setItems(items, (d, w) -> {
+            if (w == 0) {
+                int free = 0;
+                for (int i = 0; i < 4; i++) if (prefs.getString("dock" + i, "").isEmpty()) { free = i; break; }
+                prefs.edit().putString("dock" + free, key(a)).apply();
+                renderDock();
+                Toast.makeText(this, a.label + L.t(" ist jetzt im Dock"), Toast.LENGTH_SHORT).show();
+            } else if (w == 1) pickFolder(a);
+            else try {
+                startActivity((w == 2
+                    ? new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + a.pkg))
+                    : new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + a.pkg))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) { }
+        }).show();
     }
 
     @SuppressWarnings({"WrongConstant"})
