@@ -87,10 +87,10 @@ public class OneHomeActivity extends Activity {
 
     /** Your own photo behind everything, with a scrim in the look's colour so text stays readable. */
     private void applyPhoto() {
-        if (prefs.getBoolean("look_wall", true)) {        // your phone's own wallpaper behind ARC One (Launcher 6)
+        if (prefs.getBoolean("look_wall", false)) {        // your phone's own wallpaper behind ARC One (off by default — landing stays solid)
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-            root.setBackgroundColor((0x66 << 24) | (BG & 0xFFFFFF));
+            root.setBackgroundColor((0xD8 << 24) | (BG & 0xFFFFFF));   // strong scrim: a hint of wallpaper, text stays crisp
             return;
         }
         String u = prefs.getString("look_photo", "");
@@ -166,9 +166,9 @@ public class OneHomeActivity extends Activity {
             grid.addView(tile, tl);
         }
         c.addView(section(L.t("Hintergrund")));
-        c.addView(linkRow("📱", prefs.getBoolean("look_wall", true) ? L.t("Handy-Hintergrund: an") : L.t("Handy-Hintergrund verwenden"),
+        c.addView(linkRow("📱", prefs.getBoolean("look_wall", false) ? L.t("Handy-Hintergrund: an") : L.t("Handy-Hintergrund verwenden"),
             L.t("Dein normales Hintergrundbild, abgedunkelt im Look"), v -> {
-            prefs.edit().putBoolean("look_wall", !prefs.getBoolean("look_wall", true)).remove("look_photo").apply(); recreate();
+            prefs.edit().putBoolean("look_wall", !prefs.getBoolean("look_wall", false)).remove("look_photo").apply(); recreate();
         }));
         c.addView(linkRow("🖼", L.t("Eigenes Foto"), L.t("Ein Bild aus der Galerie, abgedunkelt im Look"), v -> {
             try {
