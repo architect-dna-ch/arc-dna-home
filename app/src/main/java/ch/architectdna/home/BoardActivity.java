@@ -611,7 +611,7 @@ public class BoardActivity extends Activity {
         lc.translate((w - (r - l) * sc) / 2, (h - (b - t) * sc) / 2);
         lc.scale(sc, sc);
         lc.translate(-l, -t);
-        for (Stroke st : list) board.drawStroke(lc, st);
+        board.drawLayered(lc, list);
         c.drawBitmap(layer, 0, 0, null);
         return out;
     }
@@ -868,8 +868,8 @@ public class BoardActivity extends Activity {
         private final Path path = new Path();
         private final Matrix view = new Matrix(), inverse = new Matrix();
         private float tx, ty, zoom = 1;
-        private Bitmap cache;
-        private Canvas cacheCanvas;
+        private Bitmap cache, pics;          // pics: photos only, under the ink – the eraser never touches them
+        private Canvas cacheCanvas, picsCanvas;
         private Stroke current;
         private int drawId = -1;
         private boolean panning;
@@ -902,6 +902,8 @@ public class BoardActivity extends Activity {
             if (w > 0 && h > 0) {
                 cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 cacheCanvas = new Canvas(cache);
+                pics = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                picsCanvas = new Canvas(pics);
                 rebuild();
             }
         }
@@ -910,15 +912,28 @@ public class BoardActivity extends Activity {
         void rebuild() {
             if (cacheCanvas == null) return;
             cache.eraseColor(0);
+            pics.eraseColor(0);
+            picsCanvas.save();
+            picsCanvas.concat(view);
+            for (Stroke s : strokes) if (s.image != null) drawStroke(picsCanvas, s);
+            picsCanvas.restore();
             cacheCanvas.save();
             cacheCanvas.concat(view);
-            drawStrokes(cacheCanvas);
+            for (Stroke s : strokes) if (s.image == null) drawStroke(cacheCanvas, s);
             cacheCanvas.restore();
             invalidate();
         }
 
         void drawStrokes(Canvas c) {
-            for (Stroke s : strokes) drawStroke(c, s);
+            drawLayered(c, strokes);
+        }
+
+        /** Pictures first, then the ink in its own layer, so erasing ink never cuts holes into a photo. */
+        void drawLayered(Canvas c, List<Stroke> list) {
+            for (Stroke s : list) if (s.image != null) drawStroke(c, s);
+            int l = c.saveLayer(null, null);
+            for (Stroke s : list) if (s.image == null) drawStroke(c, s);
+            c.restoreToCount(l);
         }
 
         /** Short segments so pressure can change the width along the line. */
@@ -1098,6 +1113,7 @@ public class BoardActivity extends Activity {
             for (float x = ox; x < getWidth(); x += cell) {
                 for (float y = oy; y < getHeight(); y += cell) c.drawCircle(x, y, dp(1.2f), p);
             }
+            if (pics != null) c.drawBitmap(pics, 0, 0, null);
             if (cache != null) c.drawBitmap(cache, 0, 0, null);
             if (current == null && prefs.getBoolean("clouds", true)) {
                 c.save();
@@ -1557,12 +1573,24 @@ public class BoardActivity extends Activity {
     private BattleView battleView;
 
     private void battle() {
-        if (battleView != null || battleRoot == null) return;
-        battleView = new BattleView(this, getDrawable(R.drawable.fox), () -> {
-            if (battleView != null) battleRoot.removeView(battleView);
-            battleView = null;
-        });
-        battleRoot.addView(battleView, new FrameLayout.LayoutParams(-1, -1));
+        if (battleRoot == null) return;
+        if (battleView != null) { battleView.stop(); return; }         // tap again = stop
+        if (mischief != null && mischief.foxHere()) mischief.callPolice();
+        float[] mid = {board.getWidth() / 2f, board.getHeight() * 0.52f};
+        board.inverse.mapPoints(mid);
+        battleView = new BattleView(this, new BattleView.Host() {
+            @Override public void toScreen(float[] pt) { board.view.mapPoints(pt); }
+            @Override public float zoom() { return board.zoom; }
+            @Override public void shake(float dx, float dy) { board.setTranslationX(dx); board.setTranslationY(dy); }
+            @Override public void done() {
+                board.setTranslationX(0);
+                board.setTranslationY(0);
+                if (battleView != null) battleRoot.removeView(battleView);
+                battleView = null;
+            }
+        }, mid[0], mid[1], Math.min(board.getWidth(), board.getHeight()));
+        // Just above the board and the buddies, under the chips: it is part of the board.
+        battleRoot.addView(battleView, battleRoot.indexOfChild(mischief) + 1, new FrameLayout.LayoutParams(-1, -1));
     }
 
     private Mischief mischief;
@@ -1652,7 +1680,7 @@ public class BoardActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             boolean allowed = prefs.getBoolean("buddy", false);
             if (state == GONE_) {
-                if (allowed && now > nextAt && overview == null && placing == null && !start()) planNext();
+                if (allowed && now > nextAt && overview == null && placing == null && battleView == null && !start()) planNext();
                 if (state == GONE_) {
                     postInvalidateDelayed(1000);
                     return;
