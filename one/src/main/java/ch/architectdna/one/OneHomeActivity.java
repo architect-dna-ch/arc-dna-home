@@ -87,10 +87,10 @@ public class OneHomeActivity extends Activity {
 
     /** Your own photo behind everything, with a scrim in the look's colour so text stays readable. */
     private void applyPhoto() {
-        if (prefs.getBoolean("look_wall", false)) {       // your phone's own wallpaper behind ARC One (Launcher 6)
+        if (prefs.getBoolean("look_wall", true)) {        // your phone's own wallpaper behind ARC One (Launcher 6)
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-            root.setBackgroundColor((0x8C << 24) | (BG & 0xFFFFFF));
+            root.setBackgroundColor((0x66 << 24) | (BG & 0xFFFFFF));
             return;
         }
         String u = prefs.getString("look_photo", "");
@@ -166,9 +166,9 @@ public class OneHomeActivity extends Activity {
             grid.addView(tile, tl);
         }
         c.addView(section(L.t("Hintergrund")));
-        c.addView(linkRow("📱", prefs.getBoolean("look_wall", false) ? L.t("Handy-Hintergrund: an") : L.t("Handy-Hintergrund verwenden"),
+        c.addView(linkRow("📱", prefs.getBoolean("look_wall", true) ? L.t("Handy-Hintergrund: an") : L.t("Handy-Hintergrund verwenden"),
             L.t("Dein normales Hintergrundbild, abgedunkelt im Look"), v -> {
-            prefs.edit().putBoolean("look_wall", !prefs.getBoolean("look_wall", false)).remove("look_photo").apply(); recreate();
+            prefs.edit().putBoolean("look_wall", !prefs.getBoolean("look_wall", true)).remove("look_photo").apply(); recreate();
         }));
         c.addView(linkRow("🖼", L.t("Eigenes Foto"), L.t("Ein Bild aus der Galerie, abgedunkelt im Look"), v -> {
             try {
@@ -456,6 +456,10 @@ public class OneHomeActivity extends Activity {
 
         // dock: four apps, always in the same place (Statistik / Launcher 6). Empty slots show what you
         // usually open at this hour, faint; long-press any slot to choose your own.
+        FlowerStrip flowers = new FlowerStrip(this);      // a few hand-drawn flowers that sway, like on the whiteboard
+        LinearLayout.LayoutParams fsl = new LinearLayout.LayoutParams(-1, dp(40));
+        col.addView(flowers, fsl);
+
         dockRow = new LinearLayout(this);
         LinearLayout.LayoutParams dkl = new LinearLayout.LayoutParams(-1, -2); dkl.bottomMargin = dp(6);
         col.addView(dockRow, dkl);
@@ -664,7 +668,7 @@ public class OneHomeActivity extends Activity {
         for (int i = 0; i < STARS.length; i++) {
             final int bit = 1 << i;
             boolean on = (mask & bit) != 0;
-            TextView c = pill((on ? "⭐ " : STARS[i][0] + " ") + L.t(STARS[i][1]), on ? RUST : CARD, on ? 0xFFFFFFFF : INK2);
+            TextView c = on ? playerPill("⭐ " + L.t(STARS[i][1])) : pill(STARS[i][0] + " " + L.t(STARS[i][1]), CARD, INK2);
             c.setTextSize(12);
             c.setSingleLine(true);
             c.setPadding(dp(4), dp(9), dp(4), dp(9));
@@ -736,9 +740,7 @@ public class OneHomeActivity extends Activity {
         editDone.setVisibility(View.VISIBLE);
         m1.setVisibility(View.GONE);                  // editing is focus: just the sentence and "Fertig"
         bottom.setVisibility(View.GONE);
-        editor.requestFocus();
-        InputMethodManager im = getSystemService(InputMethodManager.class);
-        if (im != null) editor.post(() -> im.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT));
+        editor.requestFocus();      // no auto keyboard: tap the field to type (less startle)
     }
 
     private void saveEditor() {
@@ -1330,9 +1332,7 @@ public class OneHomeActivity extends Activity {
         openFolder = null;
         fillApps();
         drawer.setVisibility(View.VISIBLE);
-        search.requestFocus();
-        InputMethodManager im = getSystemService(InputMethodManager.class);
-        if (im != null) search.post(() -> im.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT));
+        // no auto keyboard: the tiles are visible at once; tap the field to search
     }
 
     private void closeDrawer() {
@@ -2084,13 +2084,70 @@ public class OneHomeActivity extends Activity {
         return t;
     }
 
+    /** A thin row of hand-drawn flowers that sway gently (same spirit as the whiteboard doodles). */
+    private final class FlowerStrip extends View {
+        private final android.graphics.Paint fp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path fpath = new android.graphics.Path();
+        private final int[] petal = {RUST, BRONZE, 0xFF6FB6A0, 0xFFC98BBE, 0xFF8FA7D8};
+        FlowerStrip(android.content.Context c) {
+            super(c);
+            fp.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            fp.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), t = SystemClock.uptimeMillis() / 1000f;
+            int n = Math.max(4, (int) (w / dp(84)));
+            for (int i = 0; i < n; i++) {
+                float fx = w * (i + 0.5f) / n, ground = h - dp(2), stem = h * (0.62f + 0.14f * ((i * 7) % 3));
+                float sway = (float) Math.sin(t * 1.2 + i) * dp(6);
+                fp.setStyle(android.graphics.Paint.Style.STROKE);
+                fp.setColor(trans(0xFF6FB07A, 0xCC));
+                fp.setStrokeWidth(dp(1.8f));
+                fpath.reset();
+                fpath.moveTo(fx, ground);
+                fpath.quadTo(fx + sway * 0.4f, ground - stem / 2, fx + sway, ground - stem);
+                c.drawPath(fpath, fp);
+                float hx = fx + sway, hy = ground - stem;
+                int col = petal[(i * 3) % petal.length];
+                fp.setColor(trans(col, 0xD0));
+                for (int k = 0; k < 6; k++) {
+                    double a = k * Math.PI / 3 + t * 0.3 * (i % 2 == 0 ? 1 : -1);
+                    c.drawCircle(hx + (float) Math.cos(a) * dp(6.5f), hy + (float) Math.sin(a) * dp(6.5f), dp(4.5f), fp);
+                }
+                fp.setStyle(android.graphics.Paint.Style.FILL);
+                fp.setColor(trans(BRONZE, 0xE0));
+                c.drawCircle(hx, hy, dp(3.2f), fp);
+            }
+            postInvalidateDelayed(40);
+        }
+    }
+
+    private static final int BRONZE = 0xFFBE8C4E;
+    private static int trans(int c, int a) { return (c & 0xFFFFFF) | (a << 24); }
+
+    /** Buttons let the wallpaper through now: dark pills are frosted glass, coloured ones keep their colour. */
     private TextView pill(String s, int fill, int ink) {
         TextView t = text(14, ink, Typeface.DEFAULT_BOLD);
         t.setText(s);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(16), dp(11), dp(16), dp(11));
-        GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(dp(22));
-        if (fill == CARD) g.setStroke(dp(1), LINE);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(22));
+        if (fill == CARD) { g.setColor(trans(0xFFFFFF, 0x1C)); g.setStroke(dp(1), trans(0xFFFFFF, 0x3A)); }   // frosted
+        else g.setColor(trans(fill, 0xDE));                                                                   // colour, a touch see-through
+        t.setBackground(g);
+        return t;
+    }
+
+    /** A white → bronze "player" pill: cream sheen, bronze edge and ink. Used for the active day-stars. */
+    private TextView playerPill(String s) {
+        TextView t = text(14, 0xFF4A3A20, Typeface.DEFAULT_BOLD);
+        t.setText(s);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(16), dp(11), dp(16), dp(11));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFFFBF7EF, 0xFFE7D6B8});
+        g.setCornerRadius(dp(22));
+        g.setStroke(dp(1), trans(BRONZE, 0xC0));
         t.setBackground(g);
         return t;
     }
