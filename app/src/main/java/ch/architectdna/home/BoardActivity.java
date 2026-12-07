@@ -928,7 +928,10 @@ public class BoardActivity extends Activity {
                 if (b != null && s.n >= 4) {
                     p.setXfermode(null);
                     p.setFilterBitmap(true);
-                    c.drawBitmap(b, null, new android.graphics.RectF(s.pts[0], s.pts[1], s.pts[0] + s.pts[2], s.pts[1] + s.pts[3]), p);
+                    android.graphics.Rect src = null;
+                    if (s.n >= 8) src = new android.graphics.Rect(Math.round(s.pts[4] * b.getWidth()), Math.round(s.pts[5] * b.getHeight()),
+                        Math.round(s.pts[6] * b.getWidth()), Math.round(s.pts[7] * b.getHeight()));
+                    c.drawBitmap(b, src, new android.graphics.RectF(s.pts[0], s.pts[1], s.pts[0] + s.pts[2], s.pts[1] + s.pts[3]), p);
                 }
                 return;
             }
@@ -1112,6 +1115,22 @@ public class BoardActivity extends Activity {
                 p.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(8) / zoom, dp(6) / zoom}, 0));
                 c.drawRect(placing.pts[0], placing.pts[1], placing.pts[0] + placing.pts[2], placing.pts[1] + placing.pts[3], p);
                 p.setPathEffect(null);
+                if (cropMode) {
+                    float[] cr = crop(placing);
+                    float sx = placing.pts[2] / (cr[2] - cr[0]), sy = placing.pts[3] / (cr[3] - cr[1]);
+                    float fx = placing.pts[0] - cr[0] * sx, fy = placing.pts[1] - cr[1] * sy;
+                    Bitmap b = picture(placing.image);
+                    if (b != null) {                         // what was cut away, faint, so you can pull it back
+                        p.setAlpha(70);
+                        c.drawBitmap(b, null, new android.graphics.RectF(fx, fy, fx + sx, fy + sy), p);
+                        p.setAlpha(255);
+                    }
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(rust);
+                    float hs = dp(7) / zoom, x0 = placing.pts[0], y0 = placing.pts[1], x1 = x0 + placing.pts[2], y1 = y0 + placing.pts[3];
+                    float[][] hp = {{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}, {(x0 + x1) / 2, y0}, {(x0 + x1) / 2, y1}, {x0, (y0 + y1) / 2}, {x1, (y0 + y1) / 2}};
+                    for (float[] q : hp) c.drawRect(q[0] - hs, q[1] - hs, q[0] + hs, q[1] + hs, p);
+                }
                 c.restore();
             }
             if (current != null) {
@@ -1130,8 +1149,34 @@ public class BoardActivity extends Activity {
             }
         }
 
-        private float placeX, placeY, placeDist;
+        private float placeX, placeY, placeDist, pressX, pressY;
         private boolean placeMoved;
+        private int edges;                 // crop: 1 left, 2 top, 4 right, 8 bottom
+
+        /** Hold still on a picture ~½ s: it lifts off again (move, size, crop, delete). */
+        private final Runnable pickUp = () -> {
+            if (placing != null || current == null || current.eraser || panning) return;
+            tmp[0] = pressX;
+            tmp[1] = pressY;
+            inverse.mapPoints(tmp);
+            Stroke hit = null;
+            for (int i = strokes.size() - 1; i >= 0; i--) {
+                Stroke st = strokes.get(i);
+                if (st.image != null && st.n >= 4 && tmp[0] >= st.pts[0] && tmp[0] <= st.pts[0] + st.pts[2]
+                    && tmp[1] >= st.pts[1] && tmp[1] <= st.pts[1] + st.pts[3]) { hit = st; break; }
+            }
+            if (hit == null) return;
+            current = null;
+            placing = hit;
+            placeX = pressX;
+            placeY = pressY;
+            placeDist = 0;
+            placeMoved = false;
+            edges = 0;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            showPlaceHint();
+            rebuild();
+        };
 
         /** While a picture is being placed: drag = move, two fingers = size, a tap beside it = done. */
         private boolean placeTouch(MotionEvent e) {
@@ -1159,6 +1204,27 @@ public class BoardActivity extends Activity {
                 placeY = e.getY();
                 placeDist = 0;
                 placeMoved = false;
+                edges = 0;
+                if (cropMode) {
+                    tmp[0] = e.getX();
+                    tmp[1] = e.getY();
+                    inverse.mapPoints(tmp);
+                    float g = dp(30) / zoom, x0 = s.pts[0], y0 = s.pts[1], x1 = x0 + s.pts[2], y1 = y0 + s.pts[3];
+                    boolean inY = tmp[1] > y0 - g && tmp[1] < y1 + g, inX = tmp[0] > x0 - g && tmp[0] < x1 + g;
+                    if (inY && Math.abs(tmp[0] - x0) < g) edges |= 1;
+                    if (inY && Math.abs(tmp[0] - x1) < g) edges |= 4;
+                    if (inX && Math.abs(tmp[1] - y0) < g) edges |= 2;
+                    if (inX && Math.abs(tmp[1] - y1) < g) edges |= 8;
+                    if ((edges & 5) == 5) edges &= ~(Math.abs(tmp[0] - x0) < Math.abs(tmp[0] - x1) ? 4 : 1);
+                    if ((edges & 10) == 10) edges &= ~(Math.abs(tmp[1] - y0) < Math.abs(tmp[1] - y1) ? 8 : 2);
+                }
+            } else if (a == MotionEvent.ACTION_MOVE && edges != 0) {
+                float dx = (e.getX() - placeX) / zoom, dy = (e.getY() - placeY) / zoom;
+                placeX = e.getX();
+                placeY = e.getY();
+                placeMoved = true;
+                cropBy(s, edges, dx, dy);
+                rebuild();
             } else if (a == MotionEvent.ACTION_MOVE) {
                 float dx = (e.getX() - placeX) / zoom, dy = (e.getY() - placeY) / zoom;
                 if (Math.abs(dx) + Math.abs(dy) > 0) {
@@ -1212,6 +1278,10 @@ public class BoardActivity extends Activity {
             }
             if (a == MotionEvent.ACTION_DOWN) {
                 panning = false;
+                pressX = e.getX();
+                pressY = e.getY();
+                removeCallbacks(pickUp);
+                postDelayed(pickUp, 450);
                 current = new Stroke();
                 current.colour = colour;
                 current.eraser = eraser;
@@ -1225,6 +1295,7 @@ public class BoardActivity extends Activity {
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) panning = false;
                 return true;
             }
+            if (a != MotionEvent.ACTION_MOVE || Math.hypot(e.getX() - pressX, e.getY() - pressY) > dp(10)) removeCallbacks(pickUp);
             if (a == MotionEvent.ACTION_MOVE && current != null) {
                 for (int h = 0; h < e.getHistorySize(); h++) addPoint(e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalPressure(h), e);
                 addPoint(e.getX(), e.getY(), e);
@@ -1272,7 +1343,6 @@ public class BoardActivity extends Activity {
     private static final int PICK = 41;
     /** The picture just inserted: it can be moved and sized until a tap beside it. */
     private Stroke placing;
-    private TextView placeHint;
     private final java.util.Map<String, Bitmap> pictures = new java.util.HashMap<>();
 
     private void pickImage() {
@@ -1380,27 +1450,94 @@ public class BoardActivity extends Activity {
         }, "arc-board-img").start();
     }
 
+    private boolean cropMode;
+    private TextView cropChip, placeText;
+
+    /** Crop of a picture as fractions of the original: l, t, r, b (whole picture if never cropped). */
+    private static float[] crop(Stroke s) {
+        return s.n >= 8 ? new float[]{s.pts[4], s.pts[5], s.pts[6], s.pts[7]} : new float[]{0, 0, 1, 1};
+    }
+
+    /** Moves the picked edges by dx/dy on the board; the picture underneath stays put, only the window changes. */
+    private void cropBy(Stroke s, int edges, float dx, float dy) {
+        float[] c = crop(s);
+        if (s.pts.length < 8) s.pts = java.util.Arrays.copyOf(s.pts, 8);
+        float sx = s.pts[2] / (c[2] - c[0]), sy = s.pts[3] / (c[3] - c[1]), min = 0.05f;
+        if ((edges & 1) != 0) { float nl = Math.max(0, Math.min(c[2] - min, c[0] + dx / sx)); s.pts[0] += (nl - c[0]) * sx; c[0] = nl; }
+        if ((edges & 4) != 0) c[2] = Math.min(1, Math.max(c[0] + min, c[2] + dx / sx));
+        if ((edges & 2) != 0) { float nt = Math.max(0, Math.min(c[3] - min, c[1] + dy / sy)); s.pts[1] += (nt - c[1]) * sy; c[1] = nt; }
+        if ((edges & 8) != 0) c[3] = Math.min(1, Math.max(c[1] + min, c[3] + dy / sy));
+        s.pts[2] = (c[2] - c[0]) * sx;
+        s.pts[3] = (c[3] - c[1]) * sy;
+        System.arraycopy(c, 0, s.pts, 4, 4);
+        s.n = 8;
+    }
+
+    private void uncrop(Stroke s) {
+        if (s.n < 8) return;
+        float[] c = crop(s);
+        float sx = s.pts[2] / (c[2] - c[0]), sy = s.pts[3] / (c[3] - c[1]);
+        s.pts[0] -= c[0] * sx;
+        s.pts[1] -= c[1] * sy;
+        s.pts[2] = sx;
+        s.pts[3] = sy;
+        s.n = 4;
+    }
+
+    private void setCropMode(boolean on) {
+        cropMode = on;
+        if (cropChip != null) cropChip.setText(L.t(on ? "✂ FERTIG ZUSCHNEIDEN" : "✂ ZUSCHNEIDEN"));
+        if (placeText != null) placeText.setText(L.t(on ? "KANTEN ZIEHEN = ZUSCHNEIDEN" : "ZIEHEN · 2 FINGER = GRÖSSE · LANG DRÜCKEN = BILD WÄHLEN"));
+        board.invalidate();
+    }
+
     private void showPlaceHint() {
-        if (placeHint == null) {
-            placeHint = mono(11, 0xFFFFFFFF);
-            placeHint.setText(L.t("BILD: ZIEHEN · 2 FINGER = GRÖSSE · DANEBEN TIPPEN = FERTIG"));
-            placeHint.setPadding(dp(14), dp(8), dp(14), dp(8));
+        if (placeBar == null) {
+            android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
+            bar.setOrientation(android.widget.LinearLayout.VERTICAL);
+            bar.setGravity(Gravity.CENTER_HORIZONTAL);
+            bar.setPadding(dp(12), dp(8), dp(12), dp(8));
             GradientDrawable g = new GradientDrawable();
             g.setColor(0xE6121211);
             g.setStroke(dp(1.5f), rust);
             g.setCornerRadius(dp(18));
-            placeHint.setBackground(g);
-            placeHint.setOnClickListener(v -> finishPlacing());
+            bar.setBackground(g);
+            placeText = mono(11, 0xFFFFFFFF);
+            bar.addView(placeText);
+            android.widget.LinearLayout row = new android.widget.LinearLayout(this);
+            row.setPadding(0, dp(6), 0, 0);
+            cropChip = chip("", v -> setCropMode(!cropMode));
+            row.addView(cropChip);
+            row.addView(chip(L.t("↺ ORIGINAL"), v -> { if (placing != null) { uncrop(placing); board.rebuild(); save(); } }));
+            row.addView(chip(L.t("🗑 LÖSCHEN"), v -> {
+                if (placing == null) return;
+                strokes.remove(placing);
+                redo.clear();
+                finishPlacing();
+            }));
+            row.addView(chip(L.t("✓ FERTIG"), v -> finishPlacing()));
+            for (int i = 0; i < row.getChildCount(); i++) {
+                android.widget.LinearLayout.LayoutParams lp = (android.widget.LinearLayout.LayoutParams) row.getChildAt(i).getLayoutParams();
+                if (lp == null) lp = new android.widget.LinearLayout.LayoutParams(-2, -2);
+                lp.setMargins(dp(4), 0, dp(4), 0);
+                row.getChildAt(i).setLayoutParams(lp);
+            }
+            bar.addView(row);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
             lp.topMargin = dp(84);
-            ((FrameLayout) board.getParent()).addView(placeHint, lp);
+            ((FrameLayout) board.getParent()).addView(bar, lp);
+            placeBar = bar;
         }
-        placeHint.setVisibility(View.VISIBLE);
+        setCropMode(false);
+        placeBar.setVisibility(View.VISIBLE);
     }
 
+    private View placeBar;
+
     private void finishPlacing() {
+        cropMode = false;
+        if (placeBar != null) placeBar.setVisibility(View.GONE);
         placing = null;
-        if (placeHint != null) placeHint.setVisibility(View.GONE);
         board.rebuild();
         save();
     }
