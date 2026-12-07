@@ -309,7 +309,7 @@ public class OneHomeActivity extends Activity {
         });
         brain.setOnTouchListener((v, e) -> bg.onTouchEvent(e));
         brain.setOnClickListener(v -> openCalm());     // TalkBack / switch access
-        brain.setMinimumHeight(getResources().getDisplayMetrics().heightPixels * 32 / 100);   // a big brain, not a dot
+        brain.setMinimumHeight(getResources().getDisplayMetrics().heightPixels * 42 / 100);   // a big brain, not a dot
         videoSlot = new FrameLayout(this);
         col.addView(videoSlot, new LinearLayout.LayoutParams(-1, -2));
         col.addView(brain, new LinearLayout.LayoutParams(-1, 0, 1f));
