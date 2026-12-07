@@ -90,6 +90,8 @@
         </intent>
     </queries>
 
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <!-- No backups or device transfer of the app's data (update token, history, favourites stay on this phone). -->
     <application
         android:largeHeap="true"
@@ -277,6 +279,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Handy-Spiegel: phone plugged in by cable → unlock it, show and control its screen here (ADB + scrcpy server). -->
+        <activity
+            android:name=".PhoneLinkActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:label="Handy-Spiegel"
+            android:launchMode="singleTask"
+            android:taskAffinity="ch.architectdna.home.phonelink"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/adb_device_filter" />
         </activity>
 
         <!-- Dezibel: sound level meter (only the level, nothing is recorded). -->

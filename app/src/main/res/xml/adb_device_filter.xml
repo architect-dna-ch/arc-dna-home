@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Any phone with USB debugging on: the ADB interface (class ff, subclass 42, protocol 01). -->
+<resources>
+    <usb-device class="255" subclass="66" protocol="1" />
+</resources>

@@ -147,6 +147,7 @@ public class HubActivity extends Activity {
             {"☀️", t("Sun & world", "Sonne & Welt"), t("Light, sleep, seasons", "Licht, Schlaf, Jahreszeiten"), SunActivity.class},
         });
         section(col, t("Phone", "Handy"), new Object[][]{
+            {"📲", t("Phone mirror", "Handy-Spiegel"), t("Cable in: unlock + phone screen here", "Kabel rein: entsperren + Handy-Bild hier"), PhoneLinkActivity.class},
             {"🔋", t("Energy", "Energie"), t("Battery and what drains it", "Akku und was ihn zieht"), EnergyActivity.class},
             {"🛡", "VPN", t("How the internet sees you", "So sieht dich das Internet"), VpnActivity.class},
             {"🔑", t("Passwords", "Passwörter"), t("Your logins, filled in above the keyboard", "Deine Logins, eingefügt über der Tastatur"), VaultActivity.class},
