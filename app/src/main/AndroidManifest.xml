@@ -155,9 +155,14 @@
             android:exported="true"
             android:label="ARC-DNA"
             android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
             android:theme="@android:style/Theme.Material.NoActionBar">
+            <!-- The hub is the home screen: Settings → Apps → Default apps → Home app → ARC-DNA. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
@@ -174,11 +179,9 @@
             android:stateNotNeeded="true"
             android:windowSoftInputMode="adjustResize|stateHidden">
             <!-- ARC Home 1 is back: the original home screen (clock, fox, dino, music card). Pick it under
-                 Settings → Apps → Default apps → Home app, or open it from its own icon. -->
+                 Open it from its own icon; the ARC-DNA hub is the home screen. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- ARC·Tap NFC tag: tap a tag written by ARC·Tap to apply a theme/buddy. -->
