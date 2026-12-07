@@ -2006,6 +2006,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
                     && !EnergyActivity.class.getName().equals(ri.activityInfo.name)
                     && !VpnActivity.class.getName().equals(ri.activityInfo.name)
                     && !RouteActivity.class.getName().equals(ri.activityInfo.name)
+                    && !SchoolActivity.class.getName().equals(ri.activityInfo.name)
                     && !WeckerActivity.class.getName().equals(ri.activityInfo.name)) continue;
                 list.add(new AppEntry(
                     ri.loadLabel(pm).toString(),
@@ -6910,6 +6911,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             : EnergyActivity.class.getName().equals(activity) ? R.drawable.ic_line_energy
             : VpnActivity.class.getName().equals(activity) ? R.drawable.ic_line_vpn
             : RouteActivity.class.getName().equals(activity) ? R.drawable.ic_line_routes
+            : SchoolActivity.class.getName().equals(activity) ? R.drawable.ic_line_school
             : WeckerActivity.class.getName().equals(activity) ? R.drawable.ic_line_alarm
             : CalmActivity.class.getName().equals(activity) ? R.drawable.ic_line_calm
             : PixelActivity.class.getName().equals(activity) ? R.drawable.ic_line_pixel : 0;
@@ -6943,6 +6945,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             {"Energie", EnergyActivity.class, R.drawable.ic_line_energy, R.drawable.ic_energy},
             {"VPN", VpnActivity.class, R.drawable.ic_line_vpn, R.drawable.ic_vpn},
             {"Routen", RouteActivity.class, R.drawable.ic_line_routes, R.drawable.ic_routes},
+            {"ARC Plan", SchoolActivity.class, R.drawable.ic_line_school, R.drawable.ic_line_school},
             {"Bär-Wecker", WeckerActivity.class, R.drawable.ic_line_alarm, R.drawable.ic_alarm},
             {L.t("Pfeifen"), TuneActivity.class, R.drawable.ic_music, R.drawable.ic_music},
             {"Pixel-Art", PixelActivity.class, R.drawable.ic_line_pixel, R.drawable.ic_line_pixel},

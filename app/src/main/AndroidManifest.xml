@@ -263,6 +263,22 @@
             </intent-filter>
         </activity>
 
+        <!-- ARC Plan: school overview from Schulnetz / campus calendar links, grades typed in by hand. -->
+        <activity
+            android:name=".SchoolActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_line_school"
+            android:label="ARC Plan"
+            android:launchMode="singleTask"
+            android:roundIcon="@drawable/ic_line_school"
+            android:taskAffinity="ch.architectdna.home.school"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Dezibel: sound level meter (only the level, nothing is recorded). -->
         <activity
             android:name=".DecibelActivity"
