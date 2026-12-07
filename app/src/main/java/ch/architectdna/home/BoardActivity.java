@@ -173,6 +173,7 @@ public class BoardActivity extends Activity {
         top.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         top.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         top.addView(chip(L.t("+ BILD"), v -> pickImage()));
+        top.addView(chip(L.t("+ PDF"), v -> pickPdf()));
         top.addView(chip(L.t("+ NEU"), v -> newBoard()));
         top.addView(chip(L.t("TEILEN"), v -> share()));
         ui.addView(top);
@@ -1380,7 +1381,91 @@ public class BoardActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == PICK && res == RESULT_OK && data != null && data.getData() != null) insertImage(data.getData());
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (req == PICK) insertImage(data.getData());
+        else if (req == PICK_PDF) insertPdf(data.getData());
+    }
+
+    private static final int PICK_PDF = 42;
+
+    private void pickPdf() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(i, PICK_PDF);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, L.t("Keine Datei-Auswahl gefunden"), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Renders each PDF page to an image and stacks them down the board (so you can write over the sheet). */
+    private void insertPdf(Uri uri) {
+        if (boardId == null) return;
+        if (placing != null) finishPlacing();
+        Toast.makeText(this, L.t("PDF wird geladen …"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            File tmp = new File(getCacheDir(), "in.pdf");
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, L.t("PDF ließ sich nicht öffnen"), Toast.LENGTH_SHORT).show());
+                return;
+            }
+            final java.util.List<String> names = new ArrayList<>();
+            final java.util.List<float[]> aspect = new ArrayList<>();
+            try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.open(tmp, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                 android.graphics.pdf.PdfRenderer r = new android.graphics.pdf.PdfRenderer(pfd)) {
+                int pages = Math.min(40, r.getPageCount());
+                for (int i = 0; i < pages; i++) {
+                    try (android.graphics.pdf.PdfRenderer.Page pg = r.openPage(i)) {
+                        int pw = pg.getWidth(), ph = pg.getHeight();
+                        float k = Math.min(2000f / Math.max(pw, ph), 2f);
+                        int bw = Math.max(1, Math.round(pw * k)), bh = Math.max(1, Math.round(ph * k));
+                        Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                        bm.eraseColor(0xFFFFFFFF);          // white sheet behind the page
+                        pg.render(bm, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        String name = Long.toString(System.currentTimeMillis(), 36) + "_" + i + ".png";
+                        try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) {
+                            bm.compress(Bitmap.CompressFormat.PNG, 85, out);
+                        }
+                        pictures.put(name, bm);
+                        names.add(name);
+                        aspect.add(new float[]{bw, bh});
+                    }
+                }
+            } catch (Exception | OutOfMemoryError e) {
+                runOnUiThread(() -> Toast.makeText(this, L.t("PDF ließ sich nicht lesen"), Toast.LENGTH_SHORT).show());
+                return;
+            }
+            if (names.isEmpty()) return;
+            runOnUiThread(() -> {
+                float vw = board.getWidth() / board.zoom, vh = board.getHeight() / board.zoom;
+                float w = vw * 0.7f;
+                float cx = (board.getWidth() / 2f - board.tx) / board.zoom;
+                float y = (board.getHeight() * 0.2f - board.ty) / board.zoom;
+                Stroke first = null;
+                for (int i = 0; i < names.size(); i++) {
+                    float[] a = aspect.get(i);
+                    float h = w * a[1] / a[0];
+                    Stroke s = new Stroke();
+                    s.image = names.get(i);
+                    s.width = -1;
+                    s.pts = new float[]{cx - w / 2, y, w, h};
+                    s.n = 4;
+                    strokes.add(s);
+                    if (first == null) first = s;
+                    y += h + dp(20) / board.zoom;           // next page just below
+                }
+                redo.clear();
+                placing = first;                            // first page is grabbable to move/size the stack start
+                board.rebuild();
+                showPlaceHint();
+                save();
+                Toast.makeText(this, names.size() + L.t(" Seite(n) eingefügt"), Toast.LENGTH_SHORT).show();
+            });
+        }, "arc-board-pdf").start();
     }
 
     @Override

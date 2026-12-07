@@ -1622,7 +1622,7 @@ public class OneHomeActivity extends Activity {
         int w = size == 0 ? 1 : size == 1 ? 2 : 4, h = size == 0 ? 1 : size == 3 ? 4 : 2;
         FrameLayout t = new FrameLayout(this);
         int col = tileColour(a);
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(col); bg.setCornerRadius(dp(4));
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(trans(col, 0xC2)); bg.setCornerRadius(dp(4));   // see-through tile
         GradientDrawable pressed = new GradientDrawable(); pressed.setColor(0xFFFFFFFF); pressed.setCornerRadius(dp(4));
         t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44FFFFFF), bg, pressed));
         int pw = w * unit + (w - 1) * gap, ph = h * unit + (h - 1) * gap;
@@ -2131,10 +2131,8 @@ public class OneHomeActivity extends Activity {
         t.setText(s);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(16), dp(11), dp(16), dp(11));
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(22));
-        if (fill == CARD) { g.setColor(trans(0xFFFFFF, 0x1C)); g.setStroke(dp(1), trans(0xFFFFFF, 0x3A)); }   // frosted
-        else g.setColor(trans(fill, 0xDE));                                                                   // colour, a touch see-through
+        GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(dp(22));
+        if (fill == CARD) g.setStroke(dp(1), LINE);
         t.setBackground(g);
         return t;
     }
