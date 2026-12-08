@@ -193,6 +193,7 @@ public class BoardActivity extends Activity {
         chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
+        chips.addView(chip(L.t("📷 KAMERA"), v -> toggleCam()));
         chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
         chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
         chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
@@ -331,7 +332,84 @@ public class BoardActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (cam != null) cam.stop();
         save();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cam != null) cam.start();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (cam != null) cam.destroy();
+        super.onDestroy();
+    }
+
+    /* ---------- 📷 camera bubble: a live window over the board, the shot lands where it floats ---------- */
+
+    private CamBubble cam;
+
+    private void toggleCam() {
+        if (cam != null) { closeCam(); return; }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 43);
+            return;
+        }
+        FrameLayout root = (FrameLayout) board.getParent();
+        cam = new CamBubble(this, new CamBubble.Listener() {
+            @Override public void onShot(Bitmap shot, float l, float t, float w, float h) { placeShot(shot, l, t, w, h); }
+            @Override public void onClose() { closeCam(); }
+        });
+        int w = Math.min(root.getWidth() * 3 / 5, dp(620)), h = Math.min(root.getHeight() / 2, w * 3 / 4);
+        root.addView(cam, new FrameLayout.LayoutParams(w, h));
+        cam.setX(prefs.getFloat("camX", (root.getWidth() - w) / 2f));
+        cam.setY(prefs.getFloat("camY", root.getHeight() - h - dp(110)));
+        cam.start();
+    }
+
+    private void closeCam() {
+        if (cam == null) return;
+        prefs.edit().putFloat("camX", cam.getX()).putFloat("camY", cam.getY()).apply();
+        cam.destroy();
+        ((FrameLayout) cam.getParent()).removeView(cam);
+        cam = null;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 43 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) toggleCam();
+    }
+
+    /** The photo goes on the board exactly where the bubble was; then it's yours to move and size. */
+    private void placeShot(Bitmap pic, float l, float t, float w, float h) {
+        String name = Long.toString(System.currentTimeMillis(), 36) + ".jpg";
+        new Thread(() -> {
+            try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) {
+                pic.compress(Bitmap.CompressFormat.JPEG, 90, out);
+            } catch (IOException e) {
+                runOnUiThread(() -> Toast.makeText(this, L.t("Bild ließ sich nicht speichern"), Toast.LENGTH_SHORT).show());
+                return;
+            }
+            runOnUiThread(() -> {
+                pictures.put(name, pic);
+                Stroke s = new Stroke();
+                s.image = name;
+                s.width = -1;
+                s.pts = new float[]{(l - board.tx) / board.zoom, (t - board.ty) / board.zoom, w / board.zoom, h / board.zoom};
+                s.n = 4;
+                strokes.add(s);
+                redo.clear();
+                placing = s;
+                board.rebuild();
+                closeCam();
+                showPlaceHint();
+                save();
+            });
+        }, "arc-board-shot").start();
     }
 
     /* ---------- boards: list in prefs, strokes in files ---------- */

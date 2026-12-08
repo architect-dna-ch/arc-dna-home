@@ -2007,6 +2007,8 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
                     && !VpnActivity.class.getName().equals(ri.activityInfo.name)
                     && !RouteActivity.class.getName().equals(ri.activityInfo.name)
                     && !SchoolActivity.class.getName().equals(ri.activityInfo.name)
+                    && !WordsActivity.class.getName().equals(ri.activityInfo.name)
+                    && !KetchupActivity.class.getName().equals(ri.activityInfo.name)
                     && !WeckerActivity.class.getName().equals(ri.activityInfo.name)) continue;
                 list.add(new AppEntry(
                     ri.loadLabel(pm).toString(),
@@ -6912,6 +6914,8 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             : VpnActivity.class.getName().equals(activity) ? R.drawable.ic_line_vpn
             : RouteActivity.class.getName().equals(activity) ? R.drawable.ic_line_routes
             : SchoolActivity.class.getName().equals(activity) ? R.drawable.ic_line_school
+            : WordsActivity.class.getName().equals(activity) ? R.drawable.ic_line_words
+            : KetchupActivity.class.getName().equals(activity) ? R.drawable.ic_line_ketchup
             : WeckerActivity.class.getName().equals(activity) ? R.drawable.ic_line_alarm
             : CalmActivity.class.getName().equals(activity) ? R.drawable.ic_line_calm
             : PixelActivity.class.getName().equals(activity) ? R.drawable.ic_line_pixel : 0;
@@ -6946,6 +6950,8 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             {"VPN", VpnActivity.class, R.drawable.ic_line_vpn, R.drawable.ic_vpn},
             {"Routen", RouteActivity.class, R.drawable.ic_line_routes, R.drawable.ic_routes},
             {"ARC Plan", SchoolActivity.class, R.drawable.ic_line_school, R.drawable.ic_line_school},
+            {"ARC Ketchup", KetchupActivity.class, R.drawable.ic_line_ketchup, R.drawable.ic_line_ketchup},
+            {"ARC Wörter", WordsActivity.class, R.drawable.ic_line_words, R.drawable.ic_line_words},
             {"Bär-Wecker", WeckerActivity.class, R.drawable.ic_line_alarm, R.drawable.ic_alarm},
             {L.t("Pfeifen"), TuneActivity.class, R.drawable.ic_music, R.drawable.ic_music},
             {"Pixel-Art", PixelActivity.class, R.drawable.ic_line_pixel, R.drawable.ic_line_pixel},

@@ -281,6 +281,40 @@
             </intent-filter>
         </activity>
 
+        <!-- ARC Wörter: words from your reading, made yours with your own sentence, recalled by hand, used for real. -->
+        <activity
+            android:name=".WordsActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_line_words"
+            android:label="ARC Wörter"
+            android:launchMode="singleTask"
+            android:roundIcon="@drawable/ic_line_words"
+            android:taskAffinity="ch.architectdna.home.words"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ARC Ketchup: photo of the board → what's being explained + questions to ask. -->
+        <activity
+            android:name=".KetchupActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_line_ketchup"
+            android:label="ARC Ketchup"
+            android:launchMode="singleTask"
+            android:roundIcon="@drawable/ic_line_ketchup"
+            android:taskAffinity="ch.architectdna.home.ketchup"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- Handy-Spiegel: phone plugged in by cable → unlock it, show and control its screen here (ADB + scrcpy server). -->
         <activity
             android:name=".PhoneLinkActivity"

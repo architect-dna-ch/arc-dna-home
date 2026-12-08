@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- ARC Wörter tile: open book, rust pen stroke = a word made yours. -->
+    <path android:strokeColor="@color/ink" android:strokeWidth="1.7" android:strokeLineJoin="round" android:pathData="M3.5,6.5c3,-1 5.5,-1 8.5,1v12c-3,-2 -5.5,-2 -8.5,-1z" />
+    <path android:strokeColor="@color/ink" android:strokeWidth="1.7" android:strokeLineJoin="round" android:pathData="M20.5,6.5c-3,-1 -5.5,-1 -8.5,1v12c3,-2 5.5,-2 8.5,-1z" />
+    <path android:strokeColor="@color/rust" android:strokeWidth="1.9" android:strokeLineCap="round" android:pathData="M14.5,13.5c1.2,-0.8 2.4,-0.8 3.5,-0.3" />
+</vector>
