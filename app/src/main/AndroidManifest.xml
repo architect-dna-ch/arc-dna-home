@@ -962,5 +962,391 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+    
+        <!-- Launcher entries so other launchers (e.g. a Windows-style tile launcher) list every ARC app. -->
+        <activity-alias
+            android:name=".LaunchPlayBar"
+            android:exported="true"
+            android:icon="@drawable/ic_play"
+            android:label="ARC Play-Leiste"
+            android:roundIcon="@drawable/ic_play"
+            android:targetActivity=".PlayBarActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchBtAudio"
+            android:exported="true"
+            android:icon="@drawable/ic_music"
+            android:label="ARC Kopfhörer"
+            android:roundIcon="@drawable/ic_music"
+            android:targetActivity=".BtAudioActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchVault"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Passwörter"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".VaultActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchHistory"
+            android:exported="true"
+            android:icon="@drawable/ic_music"
+            android:label="ARC Musik-Verlauf"
+            android:roundIcon="@drawable/ic_music"
+            android:targetActivity=".HistoryActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchPhoneLink"
+            android:exported="true"
+            android:icon="@drawable/ic_phone"
+            android:label="ARC Handy-Spiegel"
+            android:roundIcon="@drawable/ic_phone"
+            android:targetActivity=".PhoneLinkActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchTreasure"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Treasure"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".TreasureActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchGif"
+            android:exported="true"
+            android:icon="@drawable/ic_line_gallery"
+            android:label="ARC Gifs"
+            android:roundIcon="@drawable/ic_line_gallery"
+            android:targetActivity=".GifActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchFinder"
+            android:exported="true"
+            android:icon="@drawable/ic_map"
+            android:label="ARC Finder"
+            android:roundIcon="@drawable/ic_map"
+            android:targetActivity=".FinderActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchFlow"
+            android:exported="true"
+            android:icon="@drawable/ic_spark"
+            android:label="ARC Flow"
+            android:roundIcon="@drawable/ic_spark"
+            android:targetActivity=".FlowActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchTag"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Tag"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".TagActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchMove"
+            android:exported="true"
+            android:icon="@drawable/ic_line_kompass"
+            android:label="ARC Move"
+            android:roundIcon="@drawable/ic_line_kompass"
+            android:targetActivity=".MoveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchIndependence"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Unabhängig"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".IndependenceActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchLens"
+            android:exported="true"
+            android:icon="@drawable/ic_camera"
+            android:label="ARC Lens"
+            android:roundIcon="@drawable/ic_camera"
+            android:targetActivity=".LensActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchContinuity"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Lifeboat"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".ContinuityActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchCleaner"
+            android:exported="true"
+            android:icon="@drawable/ic_spark"
+            android:label="ARC Cleaner"
+            android:roundIcon="@drawable/ic_spark"
+            android:targetActivity=".CleanerActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchKonnekt"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Konnekt"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".KonnektActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchEinspruch"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Einspruch"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".EinspruchActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchAnchor"
+            android:exported="true"
+            android:icon="@drawable/ic_cube"
+            android:label="ARC Anchor"
+            android:roundIcon="@drawable/ic_cube"
+            android:targetActivity=".AnchorActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchRemote"
+            android:exported="true"
+            android:icon="@drawable/ic_music"
+            android:label="ARC Remote"
+            android:roundIcon="@drawable/ic_music"
+            android:targetActivity=".RemoteActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchWerkzeuge"
+            android:exported="true"
+            android:icon="@drawable/ic_line_werkzeuge"
+            android:label="ARC Werkzeuge"
+            android:roundIcon="@drawable/ic_line_werkzeuge"
+            android:targetActivity=".WerkzeugeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchTakt"
+            android:exported="true"
+            android:icon="@drawable/ic_music"
+            android:label="ARC Takt"
+            android:roundIcon="@drawable/ic_music"
+            android:targetActivity=".TaktActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchFokus"
+            android:exported="true"
+            android:icon="@drawable/ic_line_fokus"
+            android:label="ARC Fokus"
+            android:roundIcon="@drawable/ic_line_fokus"
+            android:targetActivity=".FokusActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchRace"
+            android:exported="true"
+            android:icon="@drawable/ic_line_games"
+            android:label="ARC Fuchs-Rennen"
+            android:roundIcon="@drawable/ic_line_games"
+            android:targetActivity=".RaceActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchKompass"
+            android:exported="true"
+            android:icon="@drawable/ic_line_kompass"
+            android:label="ARC Kompass"
+            android:roundIcon="@drawable/ic_line_kompass"
+            android:targetActivity=".KompassActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchPlan"
+            android:exported="true"
+            android:icon="@drawable/ic_line_plan"
+            android:label="ARC Flexplan"
+            android:roundIcon="@drawable/ic_line_plan"
+            android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchMood"
+            android:exported="true"
+            android:icon="@drawable/ic_line_mood"
+            android:label="ARC Stimmung"
+            android:roundIcon="@drawable/ic_line_mood"
+            android:targetActivity=".MoodActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchSpielothek"
+            android:exported="true"
+            android:icon="@drawable/ic_line_games"
+            android:label="ARC Spielothek"
+            android:roundIcon="@drawable/ic_line_games"
+            android:targetActivity=".SpielothekActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchCalm"
+            android:exported="true"
+            android:icon="@drawable/ic_line_calm"
+            android:label="ARC Gelassen"
+            android:roundIcon="@drawable/ic_line_calm"
+            android:targetActivity=".CalmActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchPixel"
+            android:exported="true"
+            android:icon="@drawable/ic_line_pixel"
+            android:label="ARC Pixel-Art"
+            android:roundIcon="@drawable/ic_line_pixel"
+            android:targetActivity=".PixelActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchTune"
+            android:exported="true"
+            android:icon="@drawable/ic_music"
+            android:label="ARC Pfeifen"
+            android:roundIcon="@drawable/ic_music"
+            android:targetActivity=".TuneActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchSun"
+            android:exported="true"
+            android:icon="@drawable/ic_line_sonne"
+            android:label="ARC Sonne &amp; Welt"
+            android:roundIcon="@drawable/ic_line_sonne"
+            android:targetActivity=".SunActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchFakten"
+            android:exported="true"
+            android:icon="@drawable/ic_line_fakten"
+            android:label="ARC Faktencheck"
+            android:roundIcon="@drawable/ic_line_fakten"
+            android:targetActivity=".FaktenActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>
