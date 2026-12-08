@@ -1553,6 +1553,8 @@ public class BoardActivity extends Activity {
         String[] items = {
             L.t("✅ Blatt korrigieren (mit Buddy)"),
             L.t("🧮 x lösen – Schritt für Schritt"),
+            L.t("✍️ Text-Coach – meinen Text prüfen"),
+            L.t("📋 Schreib-Regeln (FR · EN · DE)"),
             L.t("📚 Struktur – Begriffe sortieren"),
             L.t("📝 Titel + Zusammenfassung"),
             L.t("➕ Ergänzen (lila +)"),
@@ -1565,16 +1567,18 @@ public class BoardActivity extends Activity {
             switch (i) {
                 case 0: aiRun("pruefen"); break;
                 case 1: aiRun("loesen"); break;
-                case 2: aiRun("struktur"); break;
-                case 3: aiRun("zusammenfassung"); break;
-                case 4: aiRun("ergaenzen"); break;
-                case 5: aiRun("korrigieren"); break;
-                case 7: aiClear(); break;
-                case 8:
+                case 2: textCoach(); break;
+                case 3: WritingRules.show(this, rules -> writeRules(rules)); break;
+                case 4: aiRun("struktur"); break;
+                case 5: aiRun("zusammenfassung"); break;
+                case 6: aiRun("ergaenzen"); break;
+                case 7: aiRun("korrigieren"); break;
+                case 9: aiClear(); break;
+                case 10:
                     prefs.edit().putBoolean("coachStrict", !strictCoach).apply();
                     Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
                     break;
-                case 6:
+                case 8:
                     prefs.edit().putBoolean("autoResult", !auto).apply();
                     Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
                     break;
@@ -1631,10 +1635,10 @@ public class BoardActivity extends Activity {
     }
 
     /** Groq's free tier allows a few boards per minute: on "try again in Xs" wait that long and retry (twice at most). */
-    private static JSONObject aiPost(String mode, String image) throws Exception {
+    private static JSONObject aiPost(String mode, String image, String... kv) throws Exception {
         for (int attempt = 0; ; attempt++) {
             try {
-                return aiPostOnce(mode, image);
+                return aiPostOnce(mode, image, kv);
             } catch (IOException e) {
                 String m = String.valueOf(e.getMessage());
                 java.util.regex.Matcher w = java.util.regex.Pattern.compile("(?i)try again in ([\\d.]+)\\s*(ms|s)").matcher(m);
@@ -1646,14 +1650,16 @@ public class BoardActivity extends Activity {
         }
     }
 
-    private static JSONObject aiPostOnce(String mode, String image) throws Exception {
+    private static JSONObject aiPostOnce(String mode, String image, String... kv) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(AI_URL).openConnection();
         c.setConnectTimeout(15_000);
         c.setReadTimeout(45_000);
         c.setDoOutput(true);
         c.setRequestMethod("POST");
         c.setRequestProperty("Content-Type", "application/json");
-        byte[] body = new JSONObject().put("mode", mode).put("image", image).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        JSONObject req = new JSONObject().put("mode", mode).put("image", image);
+        for (int i = 0; i + 1 < kv.length; i += 2) req.put(kv[i], kv[i + 1]);
+        byte[] body = req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
         int code = c.getResponseCode();
         java.io.InputStream in = code / 100 == 2 ? c.getInputStream() : c.getErrorStream();
@@ -1684,13 +1690,14 @@ public class BoardActivity extends Activity {
         RectF view = new RectF(box);
         view.inset(-lh * 1.2f, -lh * 1.2f);
         boolean check = "pruefen".equals(mode);
-        String img = snapshot(view, list, check ? 2000f : 1400f);
+        String img = snapshot(view, list, check || "schreiben".equals(mode) ? 2000f : 1400f);
+        final String[] kv = aiKv;          // read now: the caller resets it right after
         aiBusy = true;
         if (check) coach().think(L.t("Moment, ich schau mir dein Blatt an …"));
         else Toast.makeText(this, L.t("✨ KI liest dein Board …"), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                JSONObject o = aiPost(mode, img);
+                JSONObject o = aiPost(mode, img, kv);
                 runOnUiThread(() -> { aiBusy = false; aiPlace(mode, o, anchor != null ? anchor : box, view, lh); });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1748,6 +1755,8 @@ public class BoardActivity extends Activity {
             span(sb, L.t("Zusammenfassung") + "\n", AI_BLUE, 1.15f);
             for (int k = 0; pts != null && k < pts.length(); k++) span(sb, "• " + pts.optString(k) + "\n", ink, 1f);
             if (pts != null && pts.length() > 0) writeHand(trim(sb), box.left, box.bottom + lh * 1.6f, lh * 1.05f, Math.max(box.width(), lh * 20), ink);
+        } else if ("schreiben".equals(mode)) {
+            coachPlace(o, box, lh);
         } else if ("loesen".equals(mode)) {
             JSONArray st = o.optJSONArray("steps");
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
@@ -1781,6 +1790,7 @@ public class BoardActivity extends Activity {
         }
         int added = strokes.size() - before;
         if (added == 0) {
+            if ("schreiben".equals(mode)) return;
             Toast.makeText(this, "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : "loesen".equals(mode) ? L.t("Keine Gleichung erkannt") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
             return;
         }
@@ -2059,6 +2069,80 @@ public class BoardActivity extends Activity {
             save();
         });
         b.show();
+    }
+
+    /* ---------- ✍️ Text-Coach ---------- */
+
+    private String[] aiKv = new String[0];
+
+    private void textCoach() {
+        String[] kinds = {
+            L.t("🇫🇷 Production écrite · 200 Wörter"),
+            L.t("🇬🇧 English email / essay · 180 Wörter"),
+            L.t("🇩🇪 Deutsch Stellungnahme / Brief · 250 Wörter"),
+            L.t("Automatisch erkennen"),
+        };
+        new AlertDialog.Builder(this).setTitle(L.t("✍️ Welcher Text liegt auf dem Board?")).setItems(kinds, (d, i) -> {
+            String[][] kv = {
+                {"lang", "fr", "genre", "Production écrite (B1/B2)", "words", "200"},
+                {"lang", "en", "genre", "English email / essay (B1/B2)", "words", "180"},
+                {"lang", "de", "genre", "Stellungnahme / Brief", "words", "250"},
+                {},
+            };
+            aiKv = kv[i];
+            Toast.makeText(this, L.t("✍️ Ich lese deinen Text … (zeig ihn ganz auf dem Bildschirm)"), Toast.LENGTH_LONG).show();
+            aiRun("schreiben");
+            aiKv = new String[0];
+        }).show();
+    }
+
+    /** The feedback as a rainbow card next to the text: score per rule, the real mistakes, the one next step. */
+    private void coachPlace(JSONObject o, RectF box, float lh) {
+        if (o.optBoolean("empty")) { Toast.makeText(this, L.t("Ich finde hier keinen Text – schreib oder scanne ihn aufs Board."), Toast.LENGTH_LONG).show(); return; }
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        int words = o.optInt("words"), target = o.optInt("target");
+        span(sb, L.t("✍️ Text-Coach") + "\n", ink, 1.3f);
+        span(sb, words + L.t(" Wörter") + (target > 0 ? " / " + L.t("Ziel ") + target + (words < target * 0.9 ? L.t("  ↑ mehr schreiben") : words > target * 1.15 ? L.t("  ↓ kürzen") : "  ✓") : "") + "\n\n", ink, 0.95f);
+        String[][] names = {{"aufgabe", L.t("Aufgabe")}, {"struktur", L.t("Struktur")}, {"konnektoren", L.t("Konnektoren")}, {"zeiten", L.t("Zeitformen")},
+            {"wortschatz", L.t("Wortschatz")}, {"grammatik", L.t("Grammatik")}, {"register", L.t("Register")}};
+        JSONArray ks = o.optJSONArray("kriterien");
+        int sum = 0, max = 0;
+        for (int i = 0; ks != null && i < ks.length(); i++) {
+            JSONObject k = ks.optJSONObject(i);
+            if (k == null) continue;
+            String name = k.optString("k");
+            for (String[] n : names) if (n[0].equals(name)) name = n[1];
+            int p = k.optInt("p");
+            sum += p;
+            max += 3;
+            span(sb, (p >= 3 ? "✓ " : p == 2 ? "~ " : "✗ ") + name + " " + p + "/3", ink, 1f);
+            span(sb, (k.optString("t").isEmpty() ? "" : "  – " + k.optString("t")) + "\n", ink, 0.8f);
+        }
+        if (max > 0) span(sb, L.t("Total ") + sum + "/" + max + "\n", ink, 1.1f);
+        JSONArray fx = o.optJSONArray("fehler");
+        if (fx != null && fx.length() > 0) {
+            span(sb, "\n" + L.t("Besser so:") + "\n", ink, 1.1f);
+            for (int i = 0; i < fx.length(); i++) {
+                JSONObject f = fx.optJSONObject(i);
+                if (f == null) continue;
+                span(sb, "„" + f.optString("zitat") + "“ → „" + f.optString("besser") + "“\n", ink, 0.95f);
+                if (!f.optString("regel").isEmpty()) span(sb, "    " + f.optString("regel") + "\n", ink, 0.8f);
+            }
+        }
+        if (!o.optString("staerke").isEmpty()) span(sb, "\n👍 " + o.optString("staerke") + "\n", ink, 0.95f);
+        if (!o.optString("naechster").isEmpty()) span(sb, "➜ " + o.optString("naechster") + "\n", ink, 1.05f);
+        writeHand(trim(sb), box.right + lh * 2.5f, box.top, lh * 1.05f, lh * 24, ink);
+    }
+
+    /** 📋 the chosen rule card, written next to what's on screen. */
+    private void writeRules(CharSequence rules) {
+        float lh = letterH();
+        float x = (board.getWidth() * 0.55f - board.tx) / board.zoom, y = (board.getHeight() * 0.18f - board.ty) / board.zoom;
+        writeHand(rules, x, y, lh, lh * 26, ink);
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("Lange drücken = verschieben oder löschen"), Toast.LENGTH_SHORT).show();
     }
 
     /** ⭕ Circle an equation (it has an "=") → x is solved step by step under the circle. */
