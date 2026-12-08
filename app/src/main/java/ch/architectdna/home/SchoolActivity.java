@@ -146,7 +146,7 @@ public class SchoolActivity extends Activity {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = new LinearLayout(this);
-        String[][] all = {{"woche", L.t("WOCHE")}, {"pruef", L.t("PRÜFUNGEN")}, {"noten", L.t("NOTEN")}, {"quellen", L.t("QUELLEN")}};
+        String[][] all = {{"woche", L.t("WOCHE")}, {"pruef", L.t("PRÜFUNGEN")}, {"noten", L.t("NOTEN")}, {"log", L.t("📓 LOG")}, {"quellen", L.t("QUELLEN")}};
         for (String[] t : all) {
             TextView b = pill(t[1], t[0].equals(tab));
             b.setOnClickListener(v -> {
@@ -169,6 +169,7 @@ public class SchoolActivity extends Activity {
         switch (tab) {
             case "pruef": exams(); break;
             case "noten": grades(); break;
+            case "log": log(); break;
             case "quellen": sources(); break;
             default: week();
         }
@@ -419,6 +420,151 @@ public class SchoolActivity extends Activity {
                 tab = "noten";
                 render();
             }).setNegativeButton(L.t("Abbrechen"), null).show();
+    }
+
+    /* ---------------- 📓 Unterrichts-Log: dated facts, kept only on this phone ---------------- */
+
+    private static final String[] KINDS = {"Vorfall", "Abmachung", "Gespräch", "Nachgeholt"};
+
+    private JSONArray logData() {
+        try { return new JSONArray(prefs.getString("ulog", "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private void log() {
+        LinearLayout top = new LinearLayout(this);
+        TextView add = pill(L.t("+ EINTRAG"), true);
+        add.setOnClickListener(v -> addLog());
+        top.addView(add);
+        TextView exp = pill(L.t("⇪ EXPORT"), false);
+        exp.setOnClickListener(v -> exportLog());
+        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, -2);
+        el.setMargins(dp(8), 0, 0, 0);
+        top.addView(exp, el);
+        body.addView(top);
+        JSONArray a = logData();
+        if (a.length() == 0) {
+            body.addView(hint(L.t("Nach jeder Lektion, in der etwas war: 10 Sekunden. Nur Fakten – was passiert ist, was es für dich bedeutet, was abgemacht wurde. Bleibt nur auf diesem Gerät.")));
+            return;
+        }
+        SimpleDateFormat df = new SimpleDateFormat("EEE dd.MM.yyyy HH:mm", Locale.GERMAN);
+        for (int i = a.length() - 1; i >= 0; i--) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            final int idx = i;
+            LinearLayout c = cardBox();
+            TextView h = mono(10, ink3);
+            h.setText(df.format(o.optLong("t")) + " · " + o.optString("kind").toUpperCase(Locale.GERMAN)
+                + (o.optString("sub").isEmpty() ? "" : " · " + o.optString("sub")) + (o.optBoolean("beleg") ? " · 📎 BELEG" : ""));
+            h.setLetterSpacing(0.1f);
+            c.addView(h);
+            TextView w = text(16, ink, true);
+            w.setText(o.optString("was"));
+            w.setPadding(0, dp(4), 0, 0);
+            c.addView(w);
+            if (!o.optString("folge").isEmpty()) {
+                TextView f = text(14, ink2, false);
+                f.setText("→ " + o.optString("folge"));
+                c.addView(f);
+            }
+            c.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this).setMessage(L.t("Diesen Eintrag löschen?"))
+                    .setPositiveButton(L.t("Löschen"), (d, k) -> {
+                        JSONArray cur = logData();
+                        cur.remove(idx);
+                        prefs.edit().putString("ulog", cur.toString()).apply();
+                        render();
+                    }).setNegativeButton(L.t("Abbrechen"), null).show();
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.setMargins(0, dp(10), 0, 0);
+            body.addView(c, lp);
+        }
+        TextView note = text(12, ink3, false);
+        note.setText(L.t("Lange drücken = löschen. EXPORT teilt alles als Text (z. B. an dich per Mail – so hat es ein Datum ausserhalb des Handys)."));
+        note.setPadding(0, dp(10), 0, 0);
+        body.addView(note);
+    }
+
+    private void addLog() {
+        LinearLayout f = new LinearLayout(this);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding(dp(20), dp(8), dp(20), 0);
+        final int[] kind = {0};
+        LinearLayout kinds = new LinearLayout(this);
+        List<TextView> kv = new ArrayList<>();
+        for (int i = 0; i < KINDS.length; i++) {
+            final int k = i;
+            TextView t = pill(L.t(KINDS[i]), i == 0);
+            kv.add(t);
+            t.setOnClickListener(v -> {
+                kind[0] = k;
+                for (int j = 0; j < kv.size(); j++) {
+                    TextView x = kv.get(j);
+                    TextView fresh = pill(x.getText().toString(), j == k);
+                    x.setBackground(fresh.getBackground());
+                    x.setTextColor(fresh.getCurrentTextColor());
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, 0, dp(6), 0);
+            kinds.addView(t, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(kinds);
+        f.addView(hs);
+        EditText sub = field(L.t("Fach / Lehrperson"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        long now = System.currentTimeMillis();
+        Ev last = null;                                           // the lesson that is on or just ended
+        for (Ev e : events) if (!e.allDay && e.start <= now && e.start > now - 4 * 3_600_000L && (last == null || e.start > last.start)) last = e;
+        if (last != null) sub.setText(last.title);
+        EditText was = field(L.t("Was ist passiert? (nur Fakten)"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        was.setSingleLine(false);
+        was.setMinLines(2);
+        EditText folge = field(L.t("Folge für mich (optional)"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        folge.setSingleLine(false);
+        android.widget.CheckBox beleg = new android.widget.CheckBox(this);
+        beleg.setText(L.t("Beleg vorhanden (Mail / Teams-Screenshot)"));
+        beleg.setTextColor(ink2);
+        f.addView(sub);
+        f.addView(was);
+        f.addView(folge);
+        f.addView(beleg);
+        new AlertDialog.Builder(this).setTitle(L.t("📓 Log-Eintrag")).setView(f)
+            .setPositiveButton(L.t("Speichern"), (d, i) -> {
+                String w = was.getText().toString().trim();
+                if (w.isEmpty()) { Toast.makeText(this, L.t("Kurz schreiben, was passiert ist"), Toast.LENGTH_SHORT).show(); return; }
+                try {
+                    JSONArray a = logData();
+                    a.put(new JSONObject().put("t", now).put("kind", KINDS[kind[0]]).put("sub", sub.getText().toString().trim())
+                        .put("was", w).put("folge", folge.getText().toString().trim()).put("beleg", beleg.isChecked()));
+                    prefs.edit().putString("ulog", a.toString()).apply();
+                } catch (Exception ignored) { }
+                tab = "log";
+                render();
+            }).setNegativeButton(L.t("Abbrechen"), null).show();
+    }
+
+    private void exportLog() {
+        JSONArray a = logData();
+        if (a.length() == 0) { Toast.makeText(this, L.t("Noch keine Einträge"), Toast.LENGTH_SHORT).show(); return; }
+        SimpleDateFormat df = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMAN);
+        StringBuilder b = new StringBuilder(L.t("Unterrichts-Log")).append(" (").append(L.t("exportiert")).append(' ')
+            .append(df.format(System.currentTimeMillis())).append(")\n\n");
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            b.append(df.format(o.optLong("t"))).append(" · ").append(o.optString("kind"));
+            if (!o.optString("sub").isEmpty()) b.append(" · ").append(o.optString("sub"));
+            if (o.optBoolean("beleg")) b.append(" · Beleg vorhanden");
+            b.append("\n").append(o.optString("was")).append('\n');
+            if (!o.optString("folge").isEmpty()) b.append("Folge: ").append(o.optString("folge")).append('\n');
+            b.append('\n');
+        }
+        Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, L.t("Unterrichts-Log")).putExtra(Intent.EXTRA_TEXT, b.toString());
+        startActivity(Intent.createChooser(s, L.t("Log teilen")));
     }
 
     /* ---------------- sources ---------------- */
