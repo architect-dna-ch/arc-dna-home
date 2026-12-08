@@ -1485,25 +1485,34 @@ public class BoardActivity extends Activity {
 
     private void aiMenu() {
         boolean auto = prefs.getBoolean("autoResult", false);
+        boolean strictCoach = prefs.getBoolean("coachStrict", true);
         String[] items = {
+            L.t("✅ Blatt korrigieren (mit Buddy)"),
             L.t("📚 Struktur – Begriffe sortieren"),
             L.t("📝 Titel + Zusammenfassung"),
             L.t("➕ Ergänzen (lila +)"),
             L.t("✔ Korrigieren (rot +)"),
             "🧮 " + (auto ? L.t("Auto-Resultat: AN") : L.t("Auto-Resultat: AUS")),
             L.t("🧹 KI-Notizen entfernen"),
+            "🧑‍🏫 " + (strictCoach ? L.t("Buddy: streng (mit Zeigestock)") : L.t("Buddy: freundlich")),
         };
         new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
             switch (i) {
-                case 0: aiRun("struktur"); break;
-                case 1: aiRun("zusammenfassung"); break;
-                case 2: aiRun("ergaenzen"); break;
-                case 3: aiRun("korrigieren"); break;
-                case 4:
+                case 0: aiRun("pruefen"); break;
+                case 1: aiRun("struktur"); break;
+                case 2: aiRun("zusammenfassung"); break;
+                case 3: aiRun("ergaenzen"); break;
+                case 4: aiRun("korrigieren"); break;
+                case 6: aiClear(); break;
+                case 7:
+                    prefs.edit().putBoolean("coachStrict", !strictCoach).apply();
+                    Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
+                    break;
+                case 5:
                     prefs.edit().putBoolean("autoResult", !auto).apply();
                     Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
                     break;
-                default: aiClear();
+                default: break;
             }
         }).show();
     }
@@ -1538,8 +1547,10 @@ public class BoardActivity extends Activity {
     }
 
     /** The board region as a white JPEG, the way the AI should see it. */
-    private String snapshot(RectF r, List<Stroke> list) {
-        float k = Math.min(2f, 1400f / Math.max(1, Math.max(r.width(), r.height())));
+    private String snapshot(RectF r, List<Stroke> list) { return snapshot(r, list, 1400f); }
+
+    private String snapshot(RectF r, List<Stroke> list, float maxPx) {
+        float k = Math.min(2f, maxPx / Math.max(1, Math.max(r.width(), r.height())));
         int w = Math.max(1, Math.round(r.width() * k)), h = Math.max(1, Math.round(r.height() * k));
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bm);
@@ -1581,9 +1592,11 @@ public class BoardActivity extends Activity {
         float lh = letterH();
         RectF view = new RectF(box);
         view.inset(-lh * 1.2f, -lh * 1.2f);
-        String img = snapshot(view, list);
+        boolean check = "pruefen".equals(mode);
+        String img = snapshot(view, list, check ? 2000f : 1400f);
         aiBusy = true;
-        Toast.makeText(this, L.t("✨ KI liest dein Board …"), Toast.LENGTH_SHORT).show();
+        if (check) coach().think(L.t("Moment, ich schau mir dein Blatt an …"));
+        else Toast.makeText(this, L.t("✨ KI liest dein Board …"), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 JSONObject o = aiPost(mode, img);
@@ -1591,6 +1604,7 @@ public class BoardActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     aiBusy = false;
+                    if (coach != null) coach.hide();
                     Toast.makeText(this, L.t("KI gerade nicht erreichbar") + " (" + e.getMessage() + ")", Toast.LENGTH_LONG).show();
                 });
             }
@@ -1598,6 +1612,7 @@ public class BoardActivity extends Activity {
     }
 
     private void aiPlace(String mode, JSONObject o, RectF box, RectF view, float lh) {
+        if ("pruefen".equals(mode)) { checkPlace(o, view, lh); return; }
         int before = strokes.size();
         if ("struktur".equals(mode)) {
             android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
@@ -1652,6 +1667,92 @@ public class BoardActivity extends Activity {
         board.rebuild();
         save();
         Toast.makeText(this, L.t("Lange drücken auf eine KI-Notiz = verschieben oder löschen"), Toast.LENGTH_SHORT).show();
+    }
+
+    /* ---------- ✅ worksheet check with the buddy ---------- */
+
+    private CoachView coach;
+    private final List<JSONObject> mistakes = new ArrayList<>();
+    private int mistakeAt, checkRight, checkTotal;
+    private String checkSummary = "";
+
+    private CoachView coach() {
+        if (coach == null) {
+            FrameLayout root = (FrameLayout) board.getParent();
+            coach = new CoachView(this, new CoachView.Board() {
+                @Override public float sx(float bx) { return bx * board.zoom + board.tx; }
+                @Override public float sy(float by) { return by * board.zoom + board.ty; }
+            });
+            coach.setOnTap(this::nextMistake);
+            root.addView(coach, new FrameLayout.LayoutParams(-1, -1));
+        }
+        return coach;
+    }
+
+    /** ✓ / ✗ + the right answer onto the sheet, then the buddy walks through the mistakes one by one. */
+    private void checkPlace(JSONObject o, RectF view, float lh) {
+        JSONArray items = o.optJSONArray("items");
+        mistakes.clear();
+        mistakeAt = 0;
+        checkRight = 0;
+        checkTotal = 0;
+        checkSummary = o.optString("summary");
+        float size = Math.max(lh * 1.1f, view.height() * 0.022f);
+        for (int k = 0; items != null && k < items.length(); k++) {
+            JSONObject it = items.optJSONObject(k);
+            if (it == null) continue;
+            checkTotal++;
+            float bx = view.left + (float) it.optDouble("x", 0.5) * view.width();
+            float by = view.top + (float) it.optDouble("y", 0.5) * view.height();
+            try { it.put("bx", bx).put("by", by); } catch (Exception ignored) { }
+            if (it.optBoolean("ok")) {
+                checkRight++;
+                writeHand("✓", bx + size * 0.4f, by - size * 0.8f, size * 1.3f, size * 3, AI_GREEN);
+            } else {
+                mistakes.add(it);
+                String fix = it.optString("fix");
+                writeHand("✗ " + fix, bx + size * 0.4f, by - size * 0.8f, size * 1.1f, size * 12, AI_RED);
+            }
+        }
+        if (checkTotal == 0) {
+            coach().calm(Float.NaN, 0, L.t("Ich finde hier keine Antworten zum Prüfen. Ist das Blatt gut sichtbar?"));
+            coach.postDelayed(() -> { if (coach != null) coach.hide(); }, 6000);
+            return;
+        }
+        redo.clear();
+        board.rebuild();
+        save();
+        if (mistakes.isEmpty()) {
+            coach().happy(L.t("Alles richtig!") + " " + checkRight + "/" + checkTotal + " 🎉" + (checkSummary.isEmpty() ? "" : "\n" + checkSummary) + "\n" + L.t("(tippen = fertig)"));
+            mistakeAt = Integer.MAX_VALUE;
+            return;
+        }
+        showMistake();
+    }
+
+    private void showMistake() {
+        JSONObject m = mistakes.get(mistakeAt);
+        String ans = m.optString("answer");
+        String line = (m.optString("nr").isEmpty() ? "" : L.t("Nr. ") + m.optString("nr") + ": ")
+            + (ans.isEmpty() ? L.t("leer gelassen") : "«" + ans + "»") + " → " + m.optString("fix")
+            + (m.optString("why").isEmpty() ? "" : "\n" + m.optString("why"))
+            + "\n" + (mistakeAt + 1) + "/" + mistakes.size() + L.t(" · tippen = weiter");
+        float bx = (float) m.optDouble("bx"), by = (float) m.optDouble("by");
+        if (prefs.getBoolean("coachStrict", true)) coach().strict(bx, by, line);
+        else coach().calm(bx, by, line);
+    }
+
+    private void nextMistake() {
+        if (coach == null) return;
+        if (mistakeAt == Integer.MAX_VALUE) { coach.hide(); return; }
+        mistakeAt++;
+        if (mistakeAt < mistakes.size()) { showMistake(); return; }
+        mistakeAt = Integer.MAX_VALUE;
+        float ratio = checkTotal == 0 ? 0 : (float) checkRight / checkTotal;
+        String score = checkRight + "/" + checkTotal + L.t(" richtig.");
+        String tail = (checkSummary.isEmpty() ? "" : "\n" + checkSummary) + "\n" + L.t("(tippen = fertig)");
+        if (ratio >= 0.7f) coach.happy(L.t("Gut gemacht! ") + score + tail);
+        else coach.calm(Float.NaN, 0, score + " " + L.t("Die roten nochmal anschauen – dann sitzt es.") + tail);
     }
 
     private static CharSequence trim(android.text.SpannableStringBuilder sb) {
