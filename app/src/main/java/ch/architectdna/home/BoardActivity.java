@@ -12,6 +12,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -152,14 +153,32 @@ public class BoardActivity extends Activity {
         title.setLetterSpacing(-0.03f);
         title.setOnClickListener(v -> rename());
         heading.addView(title);
-        top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
-        top.addView(chip("BOARDS", v -> showBoards()));
+        // Chips on their own sideways-scrolling row; narrow (portrait) screens put the title above them.
+        boolean wideTop = getResources().getConfiguration().screenWidthDp >= 960;
+        LinearLayout chips = new LinearLayout(this);
+        chips.setGravity((wideTop ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
+        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.setFillViewport(true);
+        chipScroll.addView(chips, new FrameLayout.LayoutParams(-2, -2));
+        if (wideTop) {
+            top.addView(heading, new LinearLayout.LayoutParams(-2, -2));
+            top.addView(chipScroll, new LinearLayout.LayoutParams(0, -2, 1f));
+        } else {
+            top.setOrientation(LinearLayout.VERTICAL);
+            top.setGravity(Gravity.START);
+            top.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+            cl.setMargins(0, dp(8), 0, 0);
+            top.addView(chipScroll, cl);
+        }
+        chips.addView(chip("BOARDS", v -> showBoards()));
         cloudChip = chip(cloudLabel(), v -> {
             prefs.edit().putBoolean("clouds", !prefs.getBoolean("clouds", true)).apply();
             cloudChip.setText(cloudLabel());
             board.invalidate();
         });
-        top.addView(cloudChip);
+        chips.addView(cloudChip);
         buddyChip = chip(buddyLabel(), v -> {
             if (mischief.foxHere()) {
                 mischief.callPolice();             // the fox is about: the robo police comes
@@ -170,13 +189,14 @@ public class BoardActivity extends Activity {
             mischief.planNext();
             if (prefs.getBoolean("buddy", false)) Toast.makeText(this, L.t("Fuchs darf Chaos machen. Viel Glück."), Toast.LENGTH_SHORT).show();
         });
-        top.addView(buddyChip);
-        top.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
-        top.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
-        top.addView(chip(L.t("+ BILD"), v -> pickImage()));
-        top.addView(chip(L.t("+ PDF"), v -> pickPdf()));
-        top.addView(chip(L.t("+ NEU"), v -> newBoard()));
-        top.addView(chip(L.t("TEILEN"), v -> share()));
+        chips.addView(buddyChip);
+        chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
+        chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
+        chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
+        chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
+        chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
+        chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
+        chips.addView(chip(L.t("TEILEN"), v -> share()));
         ui.addView(top);
         ui.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -1309,6 +1329,7 @@ public class BoardActivity extends Activity {
                 return true;
             }
             if (a == MotionEvent.ACTION_DOWN) {
+                removeCallbacks(mathCheck);
                 panning = false;
                 pressX = e.getX();
                 pressY = e.getY();
@@ -1341,6 +1362,7 @@ public class BoardActivity extends Activity {
                 invalidate();
             } else if ((a == MotionEvent.ACTION_UP) && current != null) {
                 if (snap && !current.eraser) beautify(current);
+                boolean wasInk = !current.eraser;
                 strokes.add(current);
                 redo.clear();
                 cacheCanvas.save();
@@ -1350,6 +1372,7 @@ public class BoardActivity extends Activity {
                 current = null;
                 invalidate();
                 save();
+                if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
                 invalidate();
@@ -1369,6 +1392,316 @@ public class BoardActivity extends Activity {
             float pr = stylus ? Math.max(0.05f, Math.min(1f, pressure)) : 0.5f;   // fingers: even line
             current.add(tmp[0], tmp[1], pr);
         }
+    }
+
+    /* ---------- ✨ KI: an AI reads the board and writes back in handwriting ---------- */
+
+    private static final String AI_URL = "https://architect-dna.ch/api/board";
+    private static final int AI_PURPLE = 0xFF8B5CF6, AI_RED = 0xFFD32F2F, AI_BLUE = 0xFF2F6FDB, AI_GREEN = 0xFF1E9E57;
+    private android.graphics.Typeface hand;
+    private boolean aiBusy;
+    private int aiSeq;
+    private String lastMathKey = "";
+
+    private void aiMenu() {
+        boolean auto = prefs.getBoolean("autoResult", false);
+        String[] items = {
+            L.t("📚 Struktur – Begriffe sortieren"),
+            L.t("📝 Titel + Zusammenfassung"),
+            L.t("➕ Ergänzen (lila +)"),
+            L.t("✔ Korrigieren (rot +)"),
+            "🧮 " + (auto ? L.t("Auto-Resultat: AN") : L.t("Auto-Resultat: AUS")),
+            L.t("🧹 KI-Notizen entfernen"),
+        };
+        new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
+            switch (i) {
+                case 0: aiRun("struktur"); break;
+                case 1: aiRun("zusammenfassung"); break;
+                case 2: aiRun("ergaenzen"); break;
+                case 3: aiRun("korrigieren"); break;
+                case 4:
+                    prefs.edit().putBoolean("autoResult", !auto).apply();
+                    Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
+                    break;
+                default: aiClear();
+            }
+        }).show();
+    }
+
+    private static boolean isAi(Stroke s) { return s.image != null && s.image.startsWith("ai_"); }
+
+    private static RectF box(Stroke s) {
+        if (s.image != null) return new RectF(s.pts[0], s.pts[1], s.pts[0] + s.pts[2], s.pts[1] + s.pts[3]);
+        RectF r = new RectF(s.pts[0], s.pts[1], s.pts[0], s.pts[1]);
+        for (int k = 0; k + 1 < s.n; k += 3) r.union(s.pts[k], s.pts[k + 1]);
+        return r;
+    }
+
+    /** Typical height of your handwriting on this board (board units), so AI notes match it. */
+    private float letterH() {
+        List<Float> h = new ArrayList<>();
+        for (Stroke s : strokes) if (s.image == null && !s.eraser && s.n >= 9) h.add(box(s).height());
+        if (h.isEmpty()) return 36;
+        java.util.Collections.sort(h);
+        return Math.max(10, Math.min(250, h.get(h.size() / 2)));
+    }
+
+    /** Your notes without the AI's own: their bounding box, null if the board is empty. */
+    private RectF contentBox(List<Stroke> list) {
+        RectF r = null;
+        for (Stroke s : list) {
+            if (s.eraser || isAi(s) || s.n < 3) continue;
+            RectF q = box(s);
+            if (r == null) r = new RectF(q); else r.union(q);
+        }
+        return r;
+    }
+
+    /** The board region as a white JPEG, the way the AI should see it. */
+    private String snapshot(RectF r, List<Stroke> list) {
+        float k = Math.min(2f, 1400f / Math.max(1, Math.max(r.width(), r.height())));
+        int w = Math.max(1, Math.round(r.width() * k)), h = Math.max(1, Math.round(r.height() * k));
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        c.drawColor(0xFFFFFFFF);
+        c.scale(k, k);
+        c.translate(-r.left, -r.top);
+        board.drawLayered(c, list);
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        bm.compress(Bitmap.CompressFormat.JPEG, 82, o);
+        bm.recycle();
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
+    }
+
+    private static JSONObject aiPost(String mode, String image) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(AI_URL).openConnection();
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(45_000);
+        c.setDoOutput(true);
+        c.setRequestMethod("POST");
+        c.setRequestProperty("Content-Type", "application/json");
+        byte[] body = new JSONObject().put("mode", mode).put("image", image).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
+        int code = c.getResponseCode();
+        java.io.InputStream in = code / 100 == 2 ? c.getInputStream() : c.getErrorStream();
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        if (in != null) try (java.io.InputStream i = in) { byte[] b = new byte[8192]; for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n); }
+        JSONObject j = new JSONObject(o.toString("UTF-8").isEmpty() ? "{}" : o.toString("UTF-8"));
+        if (code / 100 != 2) throw new IOException(j.optString("error", "HTTP " + code));
+        return j;
+    }
+
+    private void aiRun(String mode) {
+        if (aiBusy) return;
+        if (placing != null) finishPlacing();
+        List<Stroke> list = new ArrayList<>();
+        for (Stroke s : strokes) if (!isAi(s)) list.add(s);
+        RectF box = contentBox(list);
+        if (box == null) { Toast.makeText(this, L.t("Das Board ist noch leer"), Toast.LENGTH_SHORT).show(); return; }
+        float lh = letterH();
+        RectF view = new RectF(box);
+        view.inset(-lh * 1.2f, -lh * 1.2f);
+        String img = snapshot(view, list);
+        aiBusy = true;
+        Toast.makeText(this, L.t("✨ KI liest dein Board …"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                JSONObject o = aiPost(mode, img);
+                runOnUiThread(() -> { aiBusy = false; aiPlace(mode, o, box, view, lh); });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    aiBusy = false;
+                    Toast.makeText(this, L.t("KI gerade nicht erreichbar") + " (" + e.getMessage() + ")", Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "arc-board-ai").start();
+    }
+
+    private void aiPlace(String mode, JSONObject o, RectF box, RectF view, float lh) {
+        int before = strokes.size();
+        if ("struktur".equals(mode)) {
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            String t = o.optString("title");
+            if (!t.isEmpty()) span(sb, t + "\n", rust, 1.35f);
+            JSONArray groups = o.optJSONArray("groups");
+            for (int g = 0; groups != null && g < groups.length(); g++) {
+                JSONObject gr = groups.optJSONObject(g);
+                if (gr == null) continue;
+                span(sb, "▸ " + gr.optString("name") + "\n", AI_BLUE, 1.1f);
+                JSONArray terms = gr.optJSONArray("terms");
+                for (int k = 0; terms != null && k < terms.length(); k++) span(sb, "   · " + terms.optString(k) + "\n", ink, 1f);
+            }
+            if (sb.length() > 0) writeHand(trim(sb), box.right + lh * 2.5f, box.top, lh * 1.1f, Math.max(lh * 14, box.width() * 0.6f), ink);
+        } else if ("zusammenfassung".equals(mode)) {
+            String t = o.optString("title");
+            if (!t.isEmpty()) {
+                float size = lh * 2f;
+                RectF r = writeHand(t, box.left, box.top, size, Math.max(box.width(), lh * 20), rust);
+                float shift = box.top - lh * 0.8f - r.height();                 // lift it above the notes
+                Stroke s = strokes.get(strokes.size() - 1);
+                s.pts[1] = shift;
+            }
+            JSONArray pts = o.optJSONArray("points");
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            span(sb, L.t("Zusammenfassung") + "\n", AI_BLUE, 1.15f);
+            for (int k = 0; pts != null && k < pts.length(); k++) span(sb, "• " + pts.optString(k) + "\n", ink, 1f);
+            if (pts != null && pts.length() > 0) writeHand(trim(sb), box.left, box.bottom + lh * 1.6f, lh * 1.05f, Math.max(box.width(), lh * 20), ink);
+        } else {
+            boolean fix = "korrigieren".equals(mode);
+            JSONArray items = o.optJSONArray("items");
+            List<RectF> taken = new ArrayList<>();
+            for (int k = 0; items != null && k < items.length(); k++) {
+                JSONObject it = items.optJSONObject(k);
+                if (it == null || it.optString("text").isEmpty()) continue;
+                float y = view.top + (float) it.optDouble("y", 0.5) * view.height();
+                float right = lineRight(y, lh);
+                float x = (right > 0 ? right : box.right) + lh * 0.9f;
+                float top = y - lh * 0.75f;
+                RectF probe = new RectF(x, top, x + lh * 14, top + lh * 1.4f);
+                for (int guard = 0; guard < 20 && overlaps(probe, taken); guard++) probe.offset(0, lh * 1.3f);
+                RectF r = writeHand("+ " + it.optString("text"), probe.left, probe.top, lh, lh * 14, fix ? AI_RED : AI_PURPLE);
+                taken.add(r);
+            }
+        }
+        int added = strokes.size() - before;
+        if (added == 0) {
+            Toast.makeText(this, "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("Lange drücken auf eine KI-Notiz = verschieben oder löschen"), Toast.LENGTH_SHORT).show();
+    }
+
+    private static CharSequence trim(android.text.SpannableStringBuilder sb) {
+        while (sb.length() > 0 && sb.charAt(sb.length() - 1) == '\n') sb.delete(sb.length() - 1, sb.length());
+        return sb;
+    }
+
+    private static void span(android.text.SpannableStringBuilder sb, String text, int colour, float size) {
+        int a = sb.length();
+        sb.append(text);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(colour), a, sb.length(), 0);
+        if (size != 1f) sb.setSpan(new android.text.style.RelativeSizeSpan(size), a, sb.length(), 0);
+    }
+
+    private static boolean overlaps(RectF r, List<RectF> list) {
+        for (RectF q : list) if (RectF.intersects(r, q)) return true;
+        return false;
+    }
+
+    /** Right end of your writing on the line at height y (board units), -1 if nothing is there. */
+    private float lineRight(float y, float lh) {
+        float right = -1;
+        for (Stroke s : strokes) {
+            if (s.image != null || s.eraser) continue;
+            for (int k = 0; k + 1 < s.n; k += 3) if (Math.abs(s.pts[k + 1] - y) < lh * 0.9f) right = Math.max(right, s.pts[k]);
+        }
+        return right;
+    }
+
+    /** Text in a handwriting font, placed on the board as a picture (movable, croppable, not erased by the eraser). */
+    private RectF writeHand(CharSequence text, float x, float y, float size, float maxW, int colour) {
+        if (hand == null) {
+            try { hand = android.graphics.Typeface.createFromAsset(getAssets(), "fonts/caveat.ttf"); }
+            catch (RuntimeException e) { hand = android.graphics.Typeface.create("casual", android.graphics.Typeface.NORMAL); }
+        }
+        float q = Math.min(Math.max(2f, 64f / size), 2400f / Math.max(1f, maxW));
+        android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTypeface(hand);
+        tp.setColor(colour);
+        tp.setTextSize(size * q);
+        int wpx = Math.max(1, (int) Math.ceil(maxW * q));
+        android.text.StaticLayout lay = android.text.StaticLayout.Builder.obtain(text, 0, text.length(), tp, wpx).build();
+        float used = 0;
+        for (int i = 0; i < lay.getLineCount(); i++) used = Math.max(used, lay.getLineWidth(i));
+        int bw = Math.max(1, (int) Math.ceil(used + size * q * 0.15f)), bh = Math.max(1, lay.getHeight());
+        Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        lay.draw(new Canvas(bm));
+        String name = "ai_" + Long.toString(System.currentTimeMillis(), 36) + "_" + (aiSeq++) + ".png";
+        try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) {
+            bm.compress(Bitmap.CompressFormat.PNG, 100, out);
+        } catch (IOException ignored) { }
+        pictures.put(name, bm);
+        Stroke s = new Stroke();
+        s.image = name;
+        s.width = -1;
+        s.pts = new float[]{x, y, bw / q, bh / q};
+        s.n = 4;
+        strokes.add(s);
+        return new RectF(x, y, x + bw / q, y + bh / q);
+    }
+
+    private void aiClear() {
+        int n = 0;
+        for (java.util.Iterator<Stroke> it = strokes.iterator(); it.hasNext(); ) {
+            Stroke s = it.next();
+            if (!isAi(s)) continue;
+            it.remove();
+            pictures.remove(s.image);
+            //noinspection ResultOfMethodCallIgnored
+            new File(pictureDir(), s.image).delete();
+            n++;
+        }
+        if (placing != null && isAi(placing)) placing = null;
+        board.rebuild();
+        save();
+        Toast.makeText(this, n + " " + L.t("KI-Notizen entfernt"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Auto-Resultat: the last two strokes look like "=" → read that line and write the result after it. */
+    private final Runnable mathCheck = new Runnable() {
+        @Override public void run() {
+            if (aiBusy || strokes.size() < 3) return;
+            Stroke a = strokes.get(strokes.size() - 1), b = strokes.get(strokes.size() - 2);
+            if (a.image != null || b.image != null || a.eraser || b.eraser) return;
+            RectF ra = box(a), rb = box(b);
+            float lh = letterH();
+            if (!dash(ra, lh) || !dash(rb, lh)) return;
+            if (Math.abs(ra.centerY() - rb.centerY()) > lh * 0.9f || Math.abs(ra.centerX() - rb.centerX()) > lh) return;
+            String key = strokes.size() + ":" + ra.toShortString();
+            if (key.equals(lastMathKey)) return;
+            lastMathKey = key;
+            float cy = (ra.centerY() + rb.centerY()) / 2, eq = Math.max(ra.right, rb.right);
+            RectF ln = null;
+            List<Stroke> list = new ArrayList<>();
+            for (Stroke s : strokes) {
+                if (isAi(s)) continue;
+                list.add(s);
+                if (s.image != null || s.eraser) continue;
+                RectF q = box(s);
+                if (Math.abs(q.centerY() - cy) < lh * 1.3f && q.right <= eq + lh * 0.5f && q.right > eq - lh * 40) {
+                    if (ln == null) ln = new RectF(q); else ln.union(q);
+                }
+            }
+            if (ln == null) return;
+            RectF view = new RectF(ln);
+            view.inset(-lh * 0.8f, -lh * 0.8f);
+            String img = snapshot(view, list);
+            final float size = Math.max(lh, ln.height() * 0.8f);
+            aiBusy = true;
+            new Thread(() -> {
+                try {
+                    String res = aiPost("mathe", img).optString("result", "").trim();
+                    runOnUiThread(() -> {
+                        aiBusy = false;
+                        if (res.isEmpty()) return;
+                        writeHand(res, eq + lh * 0.5f, cy - size * 0.72f, size, lh * 12, AI_GREEN);
+                        redo.clear();
+                        board.rebuild();
+                        save();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> aiBusy = false);
+                }
+            }, "arc-board-math").start();
+        }
+    };
+
+    /** One bar of an "=": short, flat, about letter-sized. */
+    private static boolean dash(RectF r, float lh) {
+        return r.width() > r.height() * 2.5f && r.width() > lh * 0.25f && r.width() < lh * 4 && r.height() < lh * 0.6f;
     }
 
     /* ---------- GLATT: tidy a rough shape into a clean one ---------- */
