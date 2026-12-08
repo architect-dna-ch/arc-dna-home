@@ -717,6 +717,21 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- ARC Shukr: Alhamdulillah moments, evening look-back, blessings journal. -->
+        <activity
+            android:name=".ShukrActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <receiver
+            android:name=".ShukrReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Stimmung: mood log and patterns. -->
         <activity
             android:name=".MoodActivity"
@@ -1269,6 +1284,18 @@
             android:label="ARC Flexplan"
             android:roundIcon="@drawable/ic_line_plan"
             android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchShukr"
+            android:exported="true"
+            android:icon="@drawable/ic_line_shukr"
+            android:label="ARC Shukr"
+            android:roundIcon="@drawable/ic_line_shukr"
+            android:targetActivity=".ShukrActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -133,6 +133,7 @@ public class HubActivity extends Activity {
             {"⚓", "Anchor", t("A companion who knows your situation", "Begleiter, der deine Lage kennt"), AnchorActivity.class},
             {"🧭", t("Compass", "Kompass"), t("For hard days", "Für schwere Tage"), KompassActivity.class},
             {"🌿", t("Calm", "Gelassen"), t("One minute of breathing", "Eine Minute atmen"), CalmActivity.class},
+            {"🤲", "ARC Shukr", t("Alhamdulillah, 3 lines at night, blessings journal", "Alḥamdulillāh, 3 Zeilen am Abend, Segens-Journal"), ShukrActivity.class},
             {"🆘", t("Calm island", "Ruheinsel"), t("When it's too much", "Wenn's zu viel wird"), CrisisActivity.class},
             {"🎯", t("Focus", "Fokus"), t("Only 3 apps left", "Nur noch 3 Apps"), FokusActivity.class},
         });
