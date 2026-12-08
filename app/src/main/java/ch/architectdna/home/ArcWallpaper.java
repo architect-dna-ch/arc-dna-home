@@ -1463,9 +1463,15 @@ public class ArcWallpaper extends WallpaperService {
         private final android.hardware.SensorEventListener gravity = new android.hardware.SensorEventListener() {
             @Override
             public void onSensorChanged(android.hardware.SensorEvent e) {
-                float g = android.hardware.SensorManager.GRAVITY_EARTH;
-                float x = (float) Math.asin(Math.max(-1f, Math.min(1f, e.values[0] / g)));   // left / right
-                float y = (float) Math.asin(Math.max(-1f, Math.min(1f, e.values[1] / g)));   // towards / away
+                // Gravity in screen axes (a tablet in landscape / a phone turned sideways swaps them).
+                float gx = e.values[0], gy = e.values[1], gz = e.values[2];
+                int rot = screenRotation();
+                if (rot == android.view.Surface.ROTATION_90) { float t = gx; gx = -gy; gy = t; }
+                else if (rot == android.view.Surface.ROTATION_180) { gx = -gx; gy = -gy; }
+                else if (rot == android.view.Surface.ROTATION_270) { float t = gx; gx = gy; gy = -t; }
+                // Full-range angles: asin went flat near upright, so tipping forward / back barely moved the cube.
+                float x = (float) Math.atan2(gx, Math.hypot(gy, gz));      // left / right
+                float y = (float) Math.atan2(gy, gz);                       // lying flat 0 → upright 90° → past it
                 if (Float.isNaN(baseX)) {          // first reading after the screen turns on: no lag
                     baseX = 0;
                     tiltX = x;
@@ -1489,6 +1495,24 @@ public class ArcWallpaper extends WallpaperService {
             public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
             }
         };
+
+        private int rotation = -1;
+        private long rotationAt;
+
+        /** Current display rotation, looked up at most twice a second. */
+        private int screenRotation() {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (rotation < 0 || now - rotationAt > 500) {
+                rotationAt = now;
+                try {
+                    android.hardware.display.DisplayManager dm = getSystemService(android.hardware.display.DisplayManager.class);
+                    rotation = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRotation();
+                } catch (Exception e) {
+                    rotation = 0;
+                }
+            }
+            return rotation;
+        }
 
         private void watchTilt(boolean on) {
             if (sensors == null) sensors = getSystemService(android.hardware.SensorManager.class);
