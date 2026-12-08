@@ -2204,10 +2204,20 @@ public class BoardActivity extends Activity {
         } catch (OutOfMemoryError e) {
             return;
         }
-        docWeb.draw(new Canvas(shot));
+        // The WebView paints on the GPU, so draw() gives a blank page: copy the real pixels off the screen.
+        int[] at = new int[2];
+        docWeb.getLocationInWindow(at);
+        android.graphics.Rect src = new android.graphics.Rect(at[0], at[1], at[0] + w, at[1] + h);
         float scale = Math.min(1f, board.getWidth() * 0.8f / w);
         float sw = w * scale, sh = h * scale;
-        placeShot(shot, (board.getWidth() - sw) / 2f, Math.max(dp(90), (board.getHeight() - sh) / 2f), sw, sh);
+        android.view.PixelCopy.request(getWindow(), src, shot, result -> {
+            if (result != android.view.PixelCopy.SUCCESS) {
+                Toast.makeText(this, L.t("Seite ließ sich nicht kopieren"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            placeShot(shot, (board.getWidth() - sw) / 2f, Math.max(dp(90), (board.getHeight() - sh) / 2f), sw, sh);
+            Toast.makeText(this, L.t("Seite liegt auf dem Board – schreib drauf"), Toast.LENGTH_SHORT).show();
+        }, new android.os.Handler(android.os.Looper.getMainLooper()));
     }
 
     private static final int PICK_PDF = 42;
