@@ -1904,6 +1904,11 @@ public class BoardActivity extends Activity {
         for (int i = 0; i < lay.getLineCount(); i++) used = Math.max(used, lay.getLineWidth(i));
         int bw = Math.max(1, (int) Math.ceil(used + size * q * 0.15f)), bh = Math.max(1, lay.getHeight());
         Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        // The AI's own ink: a rainbow, so it never looks like anything you wrote yourself.
+        float period = size * q * 7;
+        tp.setShader(new android.graphics.LinearGradient(0, 0, period, period * 0.35f,
+            new int[]{0xFFE53935, 0xFFF57C00, 0xFFD4A300, 0xFF2E9E4F, 0xFF1E88E5, 0xFF7E57C2, 0xFFD81B60},
+            null, android.graphics.Shader.TileMode.MIRROR));
         lay.draw(new Canvas(bm));
         String name = "ai_" + Long.toString(System.currentTimeMillis(), 36) + "_" + (aiSeq++) + ".png";
         try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) {
