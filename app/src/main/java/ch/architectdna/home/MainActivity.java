@@ -4661,8 +4661,6 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             L.t("Statisch – hell/dunkel automatisch"),
             L.t("Aus – eigenes Wallpaper behalten"),
             L.t("Hell/Dunkel wieder dem System folgen"),
-            prefs.getBoolean("stealMe", true) ? L.t("Sperrbildschirm-Spruch „STEAL ME.“ ausblenden") : L.t("Sperrbildschirm-Spruch „STEAL ME.“ zeigen"),
-            prefs.getBoolean("theftCam", true) ? L.t("Diebstahl-Wache (Selfie-Kamera, GPS, Mikro) aus") : L.t("Diebstahl-Wache (Selfie-Kamera, GPS, Mikro) an"),
             prefs.getBoolean("wallpaperCalm", true) ? L.t("Wallpaper-Energie: RUHIG · auf Rave umstellen") : L.t("Wallpaper-Energie: RAVE · auf ruhig umstellen"),
         };
         arcSheet(L.t("Wallpaper & Farben"), wallpaperStatus(), items, pick -> {
@@ -4699,22 +4697,10 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
                 } else if (which == 3) {
                     setAppNight(UiModeManager.MODE_NIGHT_AUTO);
                     pop(L.t("Hell/Dunkel folgt wieder dem System"));
-                } else if (which == 6) {
+                } else if (which == 4) {
                     boolean calm = !prefs.getBoolean("wallpaperCalm", true);
                     prefs.edit().putBoolean("wallpaperCalm", calm).apply();
                     pop(calm ? L.t("Ruhig: atmet mit dem Beat, kein Ring-Gewitter") : L.t("Rave: volle Ringe, Glitzer & Konfetti"));
-                } else if (which == 5) {
-                    boolean on = !prefs.getBoolean("theftCam", true);
-                    prefs.edit().putBoolean("theftCam", on).apply();
-                    if (on && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 77);
-                    }
-                    pop(on ? L.t("📷 Wache an: Sperrbildschirm zeigt Selfie-Kamera, GPS & Mikro – nur lokal, nichts gespeichert")
-                        : L.t("Wache aus"));
-                } else {
-                    boolean on = !prefs.getBoolean("stealMe", true);
-                    prefs.edit().putBoolean("stealMe", on).apply();
-                    pop(on ? L.t("😈 STEAL ME. YES, FINALLY. – auf dem Sperrbildschirm") : L.t("Spruch weg vom Sperrbildschirm"));
                 }
         });
     }

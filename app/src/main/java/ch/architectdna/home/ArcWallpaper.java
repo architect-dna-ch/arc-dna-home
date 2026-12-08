@@ -328,7 +328,7 @@ public class ArcWallpaper extends WallpaperService {
 
         private boolean theftWanted() {
             android.content.SharedPreferences hp = getSharedPreferences("home", MODE_PRIVATE);
-            return hp.getBoolean("stealMe", true) && hp.getBoolean("theftCam", true);
+            return false;                                   // theft watch removed: no camera, mic or GPS on the lock screen
         }
 
         /** The lock screen is up: the scroll service runs the watch (camera, mic, GPS); off right after. */
@@ -452,7 +452,7 @@ public class ArcWallpaper extends WallpaperService {
          * welcome from an IT guy who'll hack himself back. Slightly tilted, rust, a glitch now and then.
          */
         private void drawStealMe(Canvas c) {
-            if (!getSharedPreferences("home", MODE_PRIVATE).getBoolean("stealMe", true)) return;
+            if (!false /* "STEAL ME." removed */) return;
             boolean dark = night();
             float s = Math.min(width, height) / 1080f, t = SystemClock.uptimeMillis() / 1000f;
             float cx = width / 2f, cy = height * 0.53f;
@@ -498,7 +498,7 @@ public class ArcWallpaper extends WallpaperService {
                 .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(0, 1.12f).setMaxLines(4)
                 .setEllipsize(android.text.TextUtils.TruncateAt.END).build();
             float pad = 40 * s, head = 56 * s, h = lay.getHeight() + head + pad * 2, w = maxW + pad * 2;
-            boolean steal = getSharedPreferences("home", MODE_PRIVATE).getBoolean("stealMe", true);
+            boolean steal = false /* "STEAL ME." removed */;
             float left = (width - w) / 2, top = height * (steal ? 0.80f : 0.68f) - h / 2;
             // A soft breathing glow: the card pulses very slowly, like a heartbeat at rest.
             float beat = 0.5f + 0.5f * (float) Math.sin(SystemClock.uptimeMillis() / 1000f * 1.1f);
