@@ -63,7 +63,7 @@ public class BoardActivity extends Activity {
     private TextView title;
     private String boardId;
     private final List<View> colourDots = new ArrayList<>(), widthChips = new ArrayList<>();
-    private TextView eraserChip, snapChip;
+    private TextView eraserChip, snapChip, lassoChip;
 
     /* ---------- strokes ---------- */
 
@@ -258,9 +258,18 @@ public class BoardActivity extends Activity {
         eraserChip = chipView(L.t("RADIERER"));
         eraserChip.setOnClickListener(v -> {
             eraser = !eraser;
+            if (eraser && lasso) { lasso = false; clearSel(); }
             paintTools();
         });
         row2.addView(eraserChip);
+        lassoChip = chipView(L.t("⬚ LASSO"));
+        lassoChip.setOnClickListener(v -> {
+            lasso = !lasso;
+            if (lasso) { eraser = false; Toast.makeText(this, L.t("Kreise ein, was du verschieben willst"), Toast.LENGTH_SHORT).show(); }
+            else clearSel();
+            paintTools();
+        });
+        row2.addView(lassoChip);
         snapChip = chipView("◯ GLATT");
         snapChip.setOnClickListener(v -> {
             snap = !snap;
@@ -986,6 +995,7 @@ public class BoardActivity extends Activity {
         }
         for (View v : widthChips) styleChip((TextView) v, (Float) v.getTag() == width);
         styleChip(eraserChip, eraser);
+        if (lassoChip != null) styleChip(lassoChip, lasso);
         if (snapChip != null) styleChip(snapChip, snap);
     }
 
@@ -1094,11 +1104,11 @@ public class BoardActivity extends Activity {
             pics.eraseColor(0);
             picsCanvas.save();
             picsCanvas.concat(view);
-            for (Stroke s : strokes) if (s.image != null) drawStroke(picsCanvas, s);
+            for (Stroke s : strokes) if (s.image != null && !(selDrag && sel.contains(s))) drawStroke(picsCanvas, s);
             picsCanvas.restore();
             cacheCanvas.save();
             cacheCanvas.concat(view);
-            for (Stroke s : strokes) if (s.image == null) drawStroke(cacheCanvas, s);
+            for (Stroke s : strokes) if (s.image == null && !(selDrag && sel.contains(s))) drawStroke(cacheCanvas, s);
             cacheCanvas.restore();
             invalidate();
         }
@@ -1294,6 +1304,7 @@ public class BoardActivity extends Activity {
             }
             if (pics != null) c.drawBitmap(pics, 0, 0, null);
             if (cache != null) c.drawBitmap(cache, 0, 0, null);
+            if (!sel.isEmpty() || lassoPath != null) drawLasso(c);
             if (current == null && prefs.getBoolean("clouds", true)) {
                 c.save();
                 c.concat(view);
@@ -1452,6 +1463,7 @@ public class BoardActivity extends Activity {
                     current = null;
                     rebuild();
                 }
+                lassoPath = null;
                 panning = true;
                 float mx = (e.getX(0) + e.getX(1)) / 2, my = (e.getY(0) + e.getY(1)) / 2;
                 float dist = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
@@ -1471,6 +1483,7 @@ public class BoardActivity extends Activity {
                 }
                 return true;
             }
+            if (lasso) return lassoTouch(e);
             if (a == MotionEvent.ACTION_DOWN) {
                 removeCallbacks(mathCheck);
                 panning = false;
@@ -1516,6 +1529,7 @@ public class BoardActivity extends Activity {
                 invalidate();
                 save();
                 if (wasInk && snake != null && snake.running()) snakeStroke(strokes.get(strokes.size() - 1));
+                else if (wasInk && scribbleErase(strokes.get(strokes.size() - 1))) { /* scribbled out */ }
                 else if (wasInk && moveGesture(strokes.get(strokes.size() - 1))) { /* loop + arrow moved the words */ }
                 else if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
@@ -1524,6 +1538,110 @@ public class BoardActivity extends Activity {
                 invalidate();
             }
             return true;
+        }
+
+        private final float[] lt = new float[2];
+        private float dragX, dragY, dragDist;
+        private Move dragMove;
+
+        private boolean lassoTouch(MotionEvent e) {
+            int a = e.getActionMasked();
+            lt[0] = e.getX();
+            lt[1] = e.getY();
+            inverse.mapPoints(lt);
+            float x = lt[0], y = lt[1];
+            if (a == MotionEvent.ACTION_DOWN) {
+                panning = false;
+                RectF b = selBounds();
+                if (b != null) b.inset(-dp(14) / zoom, -dp(14) / zoom);
+                if (b != null && b.contains(x, y)) {
+                    dragMove = new Move();
+                    for (Stroke o : sel) { dragMove.moved.add(o); dragMove.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
+                    selDrag = true;
+                    dragX = x; dragY = y; dragDist = 0;
+                    hideSelBar();
+                    rebuild();
+                    return true;
+                }
+                clearSel();
+                lassoPath = new Stroke();
+                lassoPath.add(x, y, .5f);
+                invalidate();
+                return true;
+            }
+            if (panning) {
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { panning = false; if (selDrag) endDrag(); }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (selDrag) {
+                    float dx = x - dragX, dy = y - dragY;
+                    for (Stroke o : sel) offset(o, dx, dy);
+                    dragDist += Math.abs(dx) + Math.abs(dy);
+                    dragX = x; dragY = y;
+                    invalidate();
+                } else if (lassoPath != null) {
+                    for (int h = 0; h < e.getHistorySize(); h++) {
+                        lt[0] = e.getHistoricalX(h); lt[1] = e.getHistoricalY(h);
+                        inverse.mapPoints(lt);
+                        lassoPath.add(lt[0], lt[1], .5f);
+                    }
+                    lassoPath.add(x, y, .5f);
+                    invalidate();
+                }
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                if (selDrag) endDrag();
+                else if (lassoPath != null) {
+                    Stroke lp = lassoPath;
+                    lassoPath = null;
+                    if (lp.n >= 12 && a == MotionEvent.ACTION_UP) {
+                        for (Stroke o : strokes) if (insideLoop(lp, o)) sel.add(o);
+                        if (sel.isEmpty()) Toast.makeText(BoardActivity.this, L.t("Nichts eingekreist"), Toast.LENGTH_SHORT).show();
+                        else showSelBar();
+                    }
+                    invalidate();
+                }
+            }
+            return true;
+        }
+
+        private void endDrag() {
+            selDrag = false;
+            if (dragDist > 0 && dragMove != null) {
+                dragMove.count = strokes.size();
+                pushMove(dragMove);
+                save();
+            }
+            dragMove = null;
+            rebuild();
+            showSelBar();
+        }
+
+        private void drawLasso(Canvas c) {
+            c.save();
+            c.concat(view);
+            if (selDrag) drawLayered(c, sel);
+            p.setXfermode(null);
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1.5f) / zoom);
+            p.setColor(rust);
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(6) / zoom, dp(5) / zoom}, 0));
+            if (lassoPath != null && lassoPath.n >= 6) {
+                path.reset();
+                path.moveTo(lassoPath.pts[0], lassoPath.pts[1]);
+                for (int k = 3; k + 1 < lassoPath.n; k += 3) path.lineTo(lassoPath.pts[k], lassoPath.pts[k + 1]);
+                c.drawPath(path, p);
+            }
+            RectF b = selBounds();
+            if (b != null) {
+                b.inset(-dp(8) / zoom, -dp(8) / zoom);
+                c.drawRoundRect(b, dp(8) / zoom, dp(8) / zoom, p);
+            }
+            p.setPathEffect(null);
+            c.restore();
         }
 
         private void addPoint(float x, float y, MotionEvent e) {
@@ -2260,10 +2378,8 @@ public class BoardActivity extends Activity {
         strokes.remove(lastLoop);
         strokes.remove(st);
         lastLoop = null;
-        redo.clear();
         m.count = strokes.size();
-        moves.add(m);
-        if (moves.size() > 20) moves.remove(0);
+        pushMove(m);
         board.rebuild();
         save();
         Toast.makeText(this, enter ? L.t("⏎ Neue Zeile") : L.t("✂ Verschoben"), Toast.LENGTH_SHORT).show();
@@ -2274,8 +2390,161 @@ public class BoardActivity extends Activity {
     private static final class Move {
         final List<Stroke> moved = new ArrayList<>();
         final List<float[]> old = new ArrayList<>();
+        final List<Stroke> deleted = new ArrayList<>(), added = new ArrayList<>();
+        final List<Integer> at = new ArrayList<>();
         Stroke loop, arrow;
         int count;
+    }
+
+    private void pushMove(Move m) {
+        moves.add(m);
+        if (moves.size() > 20) moves.remove(0);
+        redo.clear();
+    }
+
+    /* ---------- ⬚ Lasso: circle strokes, then drag them, copy, delete or let the KI check them ---------- */
+
+    private boolean lasso, selDrag;
+    private Stroke lassoPath;
+    private final List<Stroke> sel = new ArrayList<>();
+    private LinearLayout selBar;
+
+    private RectF selBounds() {
+        RectF b = null;
+        for (Stroke o : sel) { RectF q = box(o); if (b == null) b = new RectF(q); else b.union(q); }
+        return b;
+    }
+
+    private void clearSel() {
+        sel.clear();
+        lassoPath = null;
+        selDrag = false;
+        hideSelBar();
+        if (board != null) board.invalidate();
+    }
+
+    private void hideSelBar() {
+        if (selBar != null) selBar.setVisibility(View.GONE);
+    }
+
+    private void showSelBar() {
+        if (sel.isEmpty()) { hideSelBar(); return; }
+        if (selBar == null) {
+            selBar = new LinearLayout(this);
+            selBar.setGravity(Gravity.CENTER);
+            selBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(card);
+            g.setStroke(dp(1.5f), rust);
+            g.setCornerRadius(dp(24));
+            selBar.setBackground(g);
+            selBar.setElevation(dp(6));
+            selBar.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
+            selBar.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
+            selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
+            selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
+                List<Stroke> l = new ArrayList<>();
+                for (Stroke o : sel) if (!o.eraser) l.add(o);
+                clearSel();
+                aiRunOn("pruefen", l, null);
+            }));
+            selBar.addView(chip("✕", v -> clearSel()));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.setMargins(dp(14), dp(150), dp(14), 0);
+            ((FrameLayout) board.getParent()).addView(selBar, lp);
+        }
+        selBar.setVisibility(View.VISIBLE);
+        selBar.bringToFront();
+    }
+
+    private void selDelete() {
+        Move m = new Move();
+        for (int i = 0; i < strokes.size(); i++) if (sel.contains(strokes.get(i))) { m.deleted.add(strokes.get(i)); m.at.add(i); }
+        strokes.removeAll(sel);
+        m.count = strokes.size();
+        pushMove(m);
+        clearSel();
+        board.rebuild();
+        save();
+    }
+
+    private void selCopy() {
+        float d = letterH() * 0.8f;
+        Move m = new Move();
+        List<Stroke> copies = new ArrayList<>();
+        for (Stroke o : strokes) {
+            if (!sel.contains(o)) continue;
+            Stroke c = new Stroke();
+            c.colour = o.colour; c.width = o.width; c.eraser = o.eraser; c.image = o.image;
+            c.pts = java.util.Arrays.copyOf(o.pts, o.pts.length); c.n = o.n;
+            offset(c, d, d);
+            copies.add(c);
+        }
+        strokes.addAll(copies);
+        m.added.addAll(copies);
+        m.count = strokes.size();
+        pushMove(m);
+        sel.clear();
+        sel.addAll(copies);
+        board.rebuild();
+        save();
+        showSelBar();
+        Toast.makeText(this, L.t("Kopie – jetzt verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void selColour() {
+        for (Stroke o : sel) if (!o.eraser && o.image == null) o.colour = colour;
+        board.rebuild();
+        save();
+    }
+
+    /** ✍ Scribble over words (fast zig-zag) → they're gone. A scribble on empty paper stays as ink. */
+    private boolean scribbleErase(Stroke st) {
+        if (st.image != null || st.eraser || st.n < 30) return false;
+        RectF r = box(st);
+        float lh = letterH();
+        if (r.width() < lh * 0.8f && r.height() < lh * 0.8f) return false;
+        float len = 0;
+        int turns = 0, dir = 0;
+        float lastX = st.pts[0], run = 0;
+        for (int k = 3; k + 1 < st.n; k += 3) {
+            float dx = st.pts[k] - st.pts[k - 3], dy = st.pts[k + 1] - st.pts[k - 2];
+            len += (float) Math.hypot(dx, dy);
+            float mx = st.pts[k] - lastX;
+            int d = mx > 0 ? 1 : mx < 0 ? -1 : 0;
+            if (d != 0 && d != dir) {
+                if (dir != 0 && run > lh * 0.5f) turns++;
+                if (dir == 0 || run > lh * 0.5f) { dir = d; run = 0; }
+            }
+            run += Math.abs(mx);
+            lastX = st.pts[k];
+        }
+        if (turns < 5 || len < (r.width() + r.height()) * 2.5f) return false;
+        RectF zone = new RectF(r);
+        zone.inset(-lh * 0.15f, -lh * 0.15f);
+        Move m = new Move();
+        for (int i = 0; i < strokes.size(); i++) {
+            Stroke o = strokes.get(i);
+            if (o == st || isAi(o) && o.image == null) continue;
+            if (o.image != null) {
+                if (!isAi(o) || !zone.contains(box(o).centerX(), box(o).centerY())) continue;
+            } else {
+                int in = 0, all = 0;
+                for (int k = 0; k + 1 < o.n; k += 3) { all++; if (zone.contains(o.pts[k], o.pts[k + 1])) in++; }
+                if (all == 0 || in * 10 < all * 6) continue;
+            }
+            m.deleted.add(o);
+            m.at.add(i);
+        }
+        if (m.deleted.isEmpty()) return false;
+        strokes.removeAll(m.deleted);
+        strokes.remove(st);                                  // the scribble itself is never brought back
+        m.count = strokes.size();
+        pushMove(m);
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("✍ Weggekritzelt · ↶ holt es zurück"), Toast.LENGTH_SHORT).show();
+        return true;
     }
     private final List<Move> moves = new ArrayList<>();
 
@@ -2289,8 +2558,14 @@ public class BoardActivity extends Activity {
             Stroke s = m.moved.get(i);
             s.pts = java.util.Arrays.copyOf(o, Math.max(o.length, s.pts.length));
         }
-        strokes.add(m.loop);
-        strokes.add(m.arrow);
+        strokes.removeAll(m.added);
+        for (int i = 0; i < m.deleted.size(); i++) {
+            Stroke d = m.deleted.get(i);
+            strokes.add(Math.min(m.at.get(i), strokes.size()), d);
+        }
+        if (m.loop != null) strokes.add(m.loop);
+        if (m.arrow != null) strokes.add(m.arrow);
+        if (!sel.isEmpty()) clearSel();
         board.rebuild();
         save();
         Toast.makeText(this, L.t("↶ Zurückgesetzt"), Toast.LENGTH_SHORT).show();
