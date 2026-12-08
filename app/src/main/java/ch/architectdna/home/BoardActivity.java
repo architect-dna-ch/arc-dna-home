@@ -120,6 +120,11 @@ public class BoardActivity extends Activity {
         root.addView(guide, new FrameLayout.LayoutParams(-1, -1));
         mischief = new Mischief();
         root.addView(mischief, new FrameLayout.LayoutParams(-1, -1));
+        snake = new SnakeHunt(this, new SnakeHunt.Host() {
+            @Override public List<float[]> walls() { return inkOnScreen(); }
+            @Override public void ended(int caught, int best) { board.post(() -> snakeOver(caught, best)); }
+        });
+        root.addView(snake, new FrameLayout.LayoutParams(-1, -1));
         battleRoot = root;
         root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
 
@@ -191,6 +196,7 @@ public class BoardActivity extends Activity {
         });
         chips.addView(buddyChip);
         chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
+        chips.addView(chip(L.t("🐍 JAGD"), v -> snakeToggle()));
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
@@ -1508,7 +1514,8 @@ public class BoardActivity extends Activity {
                 current = null;
                 invalidate();
                 save();
-                if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
+                if (wasInk && snake != null && snake.running()) snakeStroke(strokes.get(strokes.size() - 1));
+                else if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
@@ -1977,6 +1984,61 @@ public class BoardActivity extends Activity {
             }, "arc-board-math").start();
         }
     };
+
+    /* ---------- 🐍 Schlangenjagd ---------- */
+
+    private SnakeHunt snake;
+    private int snakeFrom;
+
+    private void snakeToggle() {
+        if (snake.running()) { snake.stop(); snakeOver(-1, 0); return; }
+        if (placing != null) finishPlacing();
+        snakeFrom = strokes.size();
+        snake.start();
+    }
+
+    private void snakeStroke(Stroke st) {
+        int n = st.n / 3;
+        float[] p = new float[n * 2];
+        for (int i = 0; i < n; i++) {
+            p[i * 2] = st.pts[i * 3] * board.zoom + board.tx;
+            p[i * 2 + 1] = st.pts[i * 3 + 1] * board.zoom + board.ty;
+        }
+        snake.onStroke(p, n);
+    }
+
+    /** Every line on the board, in screen pixels – the snake's walls. */
+    private List<float[]> inkOnScreen() {
+        List<float[]> out = new ArrayList<>();
+        for (Stroke st : strokes) {
+            if (st.image != null || st.eraser || st.n < 3) continue;
+            int n = st.n / 3;
+            float[] p = new float[n * 2];
+            for (int i = 0; i < n; i++) {
+                p[i * 2] = st.pts[i * 3] * board.zoom + board.tx;
+                p[i * 2 + 1] = st.pts[i * 3 + 1] * board.zoom + board.ty;
+            }
+            out.add(p);
+        }
+        return out;
+    }
+
+    /** Round over (caught < 0: stopped early). Keep the game lines or wipe them. */
+    private void snakeOver(int caught, int best) {
+        int added = strokes.size() - snakeFrom;
+        String msg = caught < 0 ? L.t("Jagd beendet.") : "🐍 " + caught + L.t(" gefangen") + (caught >= best && caught > 0 ? L.t(" – neuer Rekord! 🏆") : L.t(" · Rekord ") + best);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(L.t("Schlangenjagd")).setMessage(msg)
+            .setPositiveButton(L.t("Nochmal"), (dd, i) -> snakeToggle())
+            .setNeutralButton(L.t("Fertig"), null);
+        if (added > 0) b.setNegativeButton(L.t("Spiel-Striche löschen"), (dd, i) -> {
+            int from = Math.min(snakeFrom, strokes.size());
+            strokes.subList(from, strokes.size()).clear();
+            redo.clear();
+            board.rebuild();
+            save();
+        });
+        b.show();
+    }
 
     /** ⭕ Circle an equation (it has an "=") → x is solved step by step under the circle. */
     private boolean circleSolve(Stroke c) {
