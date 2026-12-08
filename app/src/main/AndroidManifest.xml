@@ -876,6 +876,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- ARC Plan: exam announcements (14/7/3/1 days, morning of) and the evening 20-minute block. -->
+        <receiver
+            android:name=".ExamReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Flexplan live check-ins ("jetzt?") and their answers; re-armed after boot / update. -->
         <receiver
             android:name=".PlanReceiver"

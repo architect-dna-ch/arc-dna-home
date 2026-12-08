@@ -107,6 +107,10 @@ public class SchoolActivity extends Activity {
 
         readCache();
         render();
+        ExamReceiver.schedule(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ExamReceiver.enabled(this) && !feeds().isEmpty()
+            && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 9);
         if (System.currentTimeMillis() - prefs.getLong("fetched", 0) > 30 * 60_000L) refresh(false);
     }
 
@@ -228,6 +232,19 @@ public class SchoolActivity extends Activity {
     }
 
     private void exams() {
+        TextView alarm = mono(11, ink2);
+        alarm.setText(ExamReceiver.enabled(this)
+            ? L.t("🔔 ALARM 14 · 7 · 3 · 1 TAG VORHER + 20 MIN LERNEN UM 18:30 · AN") + (ExamReceiver.streak(this) > 0 ? "  🔥 " + ExamReceiver.streak(this) : "")
+            : L.t("🔕 PRÜFUNGS-ALARM · AUS — tippen zum Einschalten"));
+        alarm.setPadding(0, dp(4), 0, dp(12));
+        alarm.setOnClickListener(v -> {
+            prefs.edit().putBoolean("examAlarm", !ExamReceiver.enabled(this)).apply();
+            ExamReceiver.schedule(this);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 9);
+            render();
+        });
+        body.addView(alarm);
         long now = System.currentTimeMillis(), until = now + 90L * 86_400_000L;
         List<Ev> list = new ArrayList<>();
         for (Ev e : events) if (e.end > now && e.start < until && isExam(e)) list.add(e);
@@ -521,8 +538,14 @@ public class SchoolActivity extends Activity {
 
     private void readCache() {
         events.clear();
+        events.addAll(load(this));
+    }
+
+    /** All cached calendar entries, sorted, duplicates removed (also used by the exam alarm). */
+    static List<Ev> load(android.content.Context ctx) {
+        List<Ev> events = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
-            File f = cache(i);
+            File f = new File(ctx.getFilesDir(), "school_" + i + ".ics");
             if (!f.exists()) continue;
             try (FileInputStream in = new FileInputStream(f)) {
                 ByteArrayOutputStream o = new ByteArrayOutputStream();
@@ -538,6 +561,35 @@ public class SchoolActivity extends Activity {
             Ev e = it.next();
             if (!seen.add(e.start + "|" + e.title)) it.remove();
         }
+        return events;
+    }
+
+    /** Downloads the feeds again (blocking, background thread only). Returns how many worked. */
+    static int fetch(android.content.Context ctx, int timeoutMs) {
+        android.content.SharedPreferences p = ctx.getSharedPreferences("school", MODE_PRIVATE);
+        List<String> f = new ArrayList<>();
+        for (String s : p.getString("feeds", "").split("\n")) if (!s.trim().isEmpty()) f.add(s.trim());
+        int ok = 0;
+        for (int i = 0; i < f.size(); i++) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(f.get(i)).openConnection();
+                c.setConnectTimeout(timeoutMs);
+                c.setReadTimeout(timeoutMs);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent", "ARC-Plan");
+                if (c.getResponseCode() / 100 != 2) continue;
+                File tmp = new File(ctx.getFilesDir(), "school_" + i + ".tmp");
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] b = new byte[16384];
+                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                }
+                //noinspection ResultOfMethodCallIgnored
+                tmp.renameTo(new File(ctx.getFilesDir(), "school_" + i + ".ics"));
+                ok++;
+            } catch (Exception ignored) { }
+        }
+        if (ok > 0) p.edit().putLong("fetched", System.currentTimeMillis()).apply();
+        return ok;
     }
 
     static List<Ev> parse(String ics) {
@@ -627,7 +679,7 @@ public class SchoolActivity extends Activity {
         return s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim();
     }
 
-    private static boolean isExam(Ev e) { return EXAM.matcher(e.title).find() || EXAM.matcher(e.meta).find(); }
+    static boolean isExam(Ev e) { return EXAM.matcher(e.title).find() || EXAM.matcher(e.meta).find(); }
 
     /* ---------------- small helpers ---------------- */
 
@@ -671,7 +723,7 @@ public class SchoolActivity extends Activity {
 
     private static String hm(long t) { return new SimpleDateFormat("HH:mm", Locale.GERMAN).format(t); }
 
-    private static int daysLeft(long t) {
+    static int daysLeft(long t) {
         Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
         b.setTimeInMillis(t);
         for (Calendar c : new Calendar[]{a, b}) { c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0); }
