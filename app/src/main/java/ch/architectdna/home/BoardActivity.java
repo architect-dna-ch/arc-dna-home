@@ -1515,6 +1515,7 @@ public class BoardActivity extends Activity {
                 invalidate();
                 save();
                 if (wasInk && snake != null && snake.running()) snakeStroke(strokes.get(strokes.size() - 1));
+                else if (wasInk && moveGesture(strokes.get(strokes.size() - 1))) { /* loop + arrow moved the words */ }
                 else if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
             } else if (a == MotionEvent.ACTION_CANCEL) {
@@ -2143,6 +2144,126 @@ public class BoardActivity extends Activity {
         board.rebuild();
         save();
         Toast.makeText(this, L.t("Lange drücken = verschieben oder löschen"), Toast.LENGTH_SHORT).show();
+    }
+
+    /* ---------- ⭕ + ⏎ : loop words, then an arrow – cut and place ---------- */
+
+    private Stroke lastLoop;
+    private long lastLoopAt;
+
+    /** A closed loop (start meets end, goes all the way round) big enough to hold a word. */
+    private boolean isLoop(Stroke c, float lh) {
+        if (c.image != null || c.eraser || c.n < 60) return false;
+        RectF r = box(c);
+        if (r.width() < lh * 0.8f || r.height() < lh * 0.6f) return false;
+        int last = c.n - 3;
+        float gap = (float) Math.hypot(c.pts[0] - c.pts[last], c.pts[1] - c.pts[last + 1]);
+        if (gap > Math.max(r.width(), r.height()) * 0.3f) return false;
+        float len = 0;
+        for (int k = 3; k + 1 < c.n; k += 3) len += (float) Math.hypot(c.pts[k] - c.pts[k - 3], c.pts[k + 1] - c.pts[k - 2]);
+        return len > (r.width() + r.height()) * 1.5f;
+    }
+
+    /**
+     * Called for every new line. A loop is remembered; an arrow that starts at that loop within 10 s moves
+     * the looped words: ⏎ (down, then left) = onto a new line under the current one, any other arrow = to its tip.
+     * The loop and the arrow are gestures, so they disappear.
+     */
+    private boolean moveGesture(Stroke st) {
+        float lh = letterH();
+        if (isLoop(st, lh)) {
+            lastLoop = st;
+            lastLoopAt = SystemClock.uptimeMillis();
+            return false;                                   // (a looped equation is still solved)
+        }
+        if (lastLoop == null || SystemClock.uptimeMillis() - lastLoopAt > 10_000 || !strokes.contains(lastLoop)) return false;
+        if (st.image != null || st.eraser || st.n < 15) return false;
+        RectF loop = box(lastLoop);
+        RectF near = new RectF(loop);
+        near.inset(-lh * 1.2f, -lh * 1.2f);
+        float sx = st.pts[0], sy = st.pts[1];
+        if (!near.contains(sx, sy)) return false;
+        // the tip: the point farthest from where the arrow starts (arrow heads hook back, so not the last point)
+        float tx = sx, ty = sy, far = 0;
+        for (int k = 0; k + 1 < st.n; k += 3) {
+            float dd = (float) Math.hypot(st.pts[k] - sx, st.pts[k + 1] - sy);
+            if (dd > far) { far = dd; tx = st.pts[k]; ty = st.pts[k + 1]; }
+        }
+        if (far < lh * 1.5f || loop.contains(tx, ty)) return false;
+        // the words inside the loop
+        List<Stroke> sel = new ArrayList<>();
+        RectF selBox = null;
+        for (Stroke o : strokes) {
+            if (o == lastLoop || o == st || o.eraser || isAi(o)) continue;
+            RectF q = box(o);
+            if (!loop.contains(q.centerX(), q.centerY()) || q.width() > loop.width() * 1.1f) continue;
+            sel.add(o);
+            if (selBox == null) selBox = new RectF(q); else selBox.union(q);
+        }
+        if (sel.isEmpty()) return false;
+        // ⏎: first mostly down, then clearly to the left
+        int third = Math.max(0, (st.n / 3 / 3) * 3);
+        boolean downFirst = Math.abs(st.pts[third + 1] - sy) > Math.abs(st.pts[third] - sx);
+        boolean enter = downFirst && tx < sx - lh * 0.8f && ty > sy + lh * 0.4f;
+        float dx, dy;
+        List<Stroke> pushed = new ArrayList<>();
+        if (enter) {
+            // the text line the loop sits on, and the block of lines it belongs to
+            RectF row = null;
+            for (Stroke o : strokes) {
+                if (o == lastLoop || o == st || sel.contains(o) || o.eraser || isAi(o) || o.image != null) continue;
+                RectF q = box(o);
+                if (q.centerY() > loop.top && q.centerY() < loop.bottom && q.height() < lh * 3) {
+                    if (row == null) row = new RectF(q); else row.union(q);
+                }
+            }
+            if (row == null) row = new RectF(selBox);
+            float left = row.left;
+            // where the line's text starts: the left edge of the lines above/below in this block (skip bullets)
+            for (Stroke o : strokes) {
+                if (o == lastLoop || o == st || sel.contains(o) || o.eraser || isAi(o) || o.image != null) continue;
+                RectF q = box(o);
+                if (Math.abs(q.centerY() - row.centerY()) < lh * 1.2f && q.width() > lh * 0.6f) left = Math.min(left, q.left);
+            }
+            float rowBottom = Math.max(row.bottom, selBox.bottom);
+            float gap = lh * 0.45f;
+            dx = left - selBox.left;
+            dy = rowBottom + gap - selBox.top;
+            // make room: the lines right below this one move down by the new line's height
+            float shift = selBox.height() + gap;
+            List<Stroke> below = new ArrayList<>();
+            for (Stroke o : strokes) {
+                if (o == lastLoop || o == st || sel.contains(o) || o.eraser) continue;
+                RectF q = box(o);
+                if (q.top >= rowBottom - lh * 0.2f && q.right > row.left - lh * 3 && q.left < Math.max(row.right, selBox.right) + lh * 3) below.add(o);
+            }
+            java.util.Collections.sort(below, (a, b) -> Float.compare(box(a).top, box(b).top));
+            float reach = rowBottom;
+            for (Stroke o : below) {
+                RectF q = box(o);
+                if (q.top - reach > lh * 2.2f) break;       // a gap: the next block isn't part of this text
+                pushed.add(o);
+                reach = Math.max(reach, q.bottom);
+            }
+            for (Stroke o : pushed) offset(o, 0, shift);
+        } else {
+            dx = tx - selBox.left;
+            dy = ty - selBox.centerY();
+        }
+        for (Stroke o : sel) offset(o, dx, dy);
+        strokes.remove(lastLoop);
+        strokes.remove(st);
+        lastLoop = null;
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, enter ? L.t("⏎ Neue Zeile") : L.t("✂ Verschoben"), Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    private static void offset(Stroke o, float dx, float dy) {
+        if (o.image != null) { o.pts[0] += dx; o.pts[1] += dy; return; }
+        for (int k = 0; k + 1 < o.n; k += 3) { o.pts[k] += dx; o.pts[k + 1] += dy; }
     }
 
     /** ⭕ Circle an equation (it has an "=") → x is solved step by step under the circle. */
