@@ -108,6 +108,7 @@ public class SchoolActivity extends Activity {
         readCache();
         render();
         ExamReceiver.schedule(this);
+        ExamReceiver.schedulePlace(this);
         if (android.os.Build.VERSION.SDK_INT >= 33 && ExamReceiver.enabled(this) && !feeds().isEmpty()
             && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 9);
@@ -246,6 +247,28 @@ public class SchoolActivity extends Activity {
             render();
         });
         body.addView(alarm);
+        TextView place = mono(11, ink2);
+        int pm = ExamReceiver.placeMin(this);
+        String hhmm = String.format(Locale.ROOT, "%02d:%02d", pm / 60, pm % 60);
+        place.setText(ExamReceiver.placeOn(this)
+            ? L.t("📍 LERNORT SCHULHAUS UM ") + hhmm + L.t(" AN SCHULFREIEN TAGEN · AN") + (ExamReceiver.placeStreak(this) > 0 ? "  🔥 " + ExamReceiver.placeStreak(this) : "")
+                + L.t("  (lange drücken = Zeit)")
+            : L.t("📍 LERNORT-WECKER · AUS — tippen zum Einschalten"));
+        place.setPadding(0, 0, 0, dp(12));
+        place.setOnClickListener(v -> {
+            prefs.edit().putBoolean("placeOn", !ExamReceiver.placeOn(this)).apply();
+            ExamReceiver.schedulePlace(this);
+            render();
+        });
+        place.setOnLongClickListener(v -> {
+            new android.app.TimePickerDialog(this, (tp, h, m) -> {
+                prefs.edit().putInt("placeMin", h * 60 + m).putBoolean("placeOn", true).apply();
+                ExamReceiver.schedulePlace(this);
+                render();
+            }, pm / 60, pm % 60, true).show();
+            return true;
+        });
+        body.addView(place);
         long now = System.currentTimeMillis(), until = now + 90L * 86_400_000L;
         List<Ev> list = new ArrayList<>();
         for (Ev e : events) if (e.end > now && e.start < until && isExam(e)) list.add(e);
@@ -440,6 +463,14 @@ public class SchoolActivity extends Activity {
         LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, -2);
         el.setMargins(dp(8), 0, 0, 0);
         top.addView(exp, el);
+        TextView here = pill(ExamReceiver.checkedInToday(this) ? L.t("📍 HEUTE DA ✓") : L.t("📍 BIN DA"), false);
+        here.setOnClickListener(v -> {
+            ExamReceiver.checkIn(this);
+            render();
+        });
+        LinearLayout.LayoutParams hl2 = new LinearLayout.LayoutParams(-2, -2);
+        hl2.setMargins(dp(8), 0, 0, 0);
+        top.addView(here, hl2);
         body.addView(top);
         JSONArray a = logData();
         if (a.length() == 0) {

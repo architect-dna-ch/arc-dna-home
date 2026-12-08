@@ -24,8 +24,9 @@ import java.util.Locale;
 public class ExamReceiver extends BroadcastReceiver {
     private static final String CH_EXAM = "arc_exams", CH_LEARN = "arc_learn";
     static final String MORNING = "ch.architectdna.home.EXAM_MORNING", EVENING = "ch.architectdna.home.EXAM_EVENING",
-        START = "ch.architectdna.home.LEARN_START", DONE = "ch.architectdna.home.LEARN_DONE";
-    private static final int ID_EXAM = 7401, ID_LEARN = 7402, ID_TIMER = 7403;
+        START = "ch.architectdna.home.LEARN_START", DONE = "ch.architectdna.home.LEARN_DONE",
+        PLACE = "ch.architectdna.home.PLACE_MORNING", HERE = "ch.architectdna.home.PLACE_HERE";
+    private static final int ID_EXAM = 7401, ID_LEARN = 7402, ID_TIMER = 7403, ID_PLACE = 7404;
     private static final long BLOCK = 20 * 60_000L;
 
     static boolean enabled(Context c) { return prefs(c).getBoolean("examAlarm", true); }
@@ -40,6 +41,56 @@ public class ExamReceiver extends BroadcastReceiver {
         if (!enabled(c)) { am.cancel(m); am.cancel(e); return; }
         set(am, next(7, 0), m);
         set(am, next(18, 30), e);
+    }
+
+    /* ---------- 📍 Lernort: on days without school, a morning call to go and learn in the school building ---------- */
+
+    static boolean placeOn(Context c) { return prefs(c).getBoolean("placeOn", true); }
+    static int placeMin(Context c) { return prefs(c).getInt("placeMin", 8 * 60); }
+
+    static void schedulePlace(Context c) {
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null) return;
+        PendingIntent p = pi(c, PLACE, 6);
+        if (!placeOn(c)) { am.cancel(p); return; }
+        int m = placeMin(c);
+        set(am, next(m / 60, m % 60), p);
+    }
+
+    private static boolean schoolToday(Context c) {
+        long today = dayNo(System.currentTimeMillis());
+        for (SchoolActivity.Ev e : SchoolActivity.load(c)) if (!e.allDay && dayNo(e.start) == today) return true;
+        return false;
+    }
+
+    static int placeStreak(Context c) {
+        SharedPreferences p = prefs(c);
+        long last = p.getLong("placeDay", -1), today = dayNo(System.currentTimeMillis());
+        return last >= today - 1 ? p.getInt("placeStreak", 0) : 0;
+    }
+
+    static boolean checkedInToday(Context c) { return prefs(c).getLong("placeDay", -1) == dayNo(System.currentTimeMillis()); }
+
+    /** "📍 Bin da": counts the day and writes it into the Unterrichts-Log – proof of the effort. */
+    static void checkIn(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(ID_PLACE);
+        SharedPreferences p = prefs(c);
+        long now = System.currentTimeMillis(), today = dayNo(now), last = p.getLong("placeDay", -1);
+        if (last == today) return;
+        int streak = last == today - 1 ? p.getInt("placeStreak", 0) + 1 : 1;
+        SharedPreferences.Editor ed = p.edit().putLong("placeDay", today).putInt("placeStreak", streak)
+            .putInt("placeTotal", p.getInt("placeTotal", 0) + 1);
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(p.getString("ulog", "[]"));
+            a.put(new org.json.JSONObject().put("t", now).put("kind", "Lernort").put("sub", "")
+                .put("was", L.t("Selbststudium im Schulhaus ab ") + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMAN).format(now))
+                .put("folge", "").put("beleg", false));
+            ed.putString("ulog", a.toString());
+        } catch (Exception ignored) { }
+        ed.apply();
+        notify(c, CH_LEARN, L.t("20 min Lernen"), ID_PLACE, L.t("📍 Eingecheckt"),
+            "🔥 " + streak + (streak == 1 ? L.t(" Tag") : L.t(" Tage in Folge")) + L.t(" am Lernort. Erst das Wichtigste: die nächste Nachholprüfung."), null);
     }
 
     private static void set(AlarmManager am, long at, PendingIntent p) {
@@ -69,9 +120,21 @@ public class ExamReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         String a = String.valueOf(intent.getAction());
-        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) { schedule(ctx); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) { schedule(ctx); schedulePlace(ctx); return; }
         if (START.equals(a)) { startBlock(ctx, intent.getStringExtra("what")); return; }
         if (DONE.equals(a)) { doneBlock(ctx); return; }
+        if (HERE.equals(a)) { checkIn(ctx); return; }
+        if (PLACE.equals(a)) {
+            schedulePlace(ctx);
+            if (placeOn(ctx) && !schoolToday(ctx) && !checkedInToday(ctx)) {
+                PendingIntent here = PendingIntent.getBroadcast(ctx, 7, new Intent(ctx, ExamReceiver.class).setAction(HERE),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                notify(ctx, CH_LEARN, L.t("20 min Lernen"), ID_PLACE, L.t("📍 Heute: Lernort Schulhaus"),
+                    L.t("Kein Unterricht heute – das ist dein Lerntag. Aufstehen, essen, los. Wenn du da bist: BIN DA tippen."),
+                    new Notification.Action.Builder(null, L.t("📍 BIN DA"), here).build());
+            }
+            return;
+        }
         if (!MORNING.equals(a) && !EVENING.equals(a)) return;
         schedule(ctx);
         if (!enabled(ctx)) return;
