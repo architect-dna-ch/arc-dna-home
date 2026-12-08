@@ -440,7 +440,7 @@ public class KetchupActivity extends Activity {
                 if (in != null) try (InputStream i = in) { byte[] b = new byte[8192]; for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n); }
                 String s = o.toString("UTF-8");
                 JSONObject j = new JSONObject(s.isEmpty() ? "{}" : s);
-                if (code / 100 != 2) throw new IOException(j.optString("error", "HTTP " + code));
+                if (code / 100 != 2) throw new IOException(j.optString("error", "HTTP " + code) + (j.optString("detail").isEmpty() ? "" : ": " + j.optString("detail")));
                 main.post(() -> { if (!isFinishing()) ok.on(j); });
             } catch (Exception e) {
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

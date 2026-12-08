@@ -193,7 +193,9 @@ public class BoardActivity extends Activity {
         chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
-        chips.addView(chip(L.t("📷 KAMERA"), v -> toggleCam()));
+        View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
+        camChip.setOnLongClickListener(v -> { toggleCam(); return true; });     // hold = live camera bubble
+        chips.addView(camChip);
         chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
         chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
         chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
@@ -1565,7 +1567,7 @@ public class BoardActivity extends Activity {
         java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
         if (in != null) try (java.io.InputStream i = in) { byte[] b = new byte[8192]; for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n); }
         JSONObject j = new JSONObject(o.toString("UTF-8").isEmpty() ? "{}" : o.toString("UTF-8"));
-        if (code / 100 != 2) throw new IOException(j.optString("error", "HTTP " + code));
+        if (code / 100 != 2) throw new IOException(j.optString("error", "HTTP " + code) + (j.optString("detail").isEmpty() ? "" : ": " + j.optString("detail")));
         return j;
     }
 
@@ -1868,12 +1870,43 @@ public class BoardActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == SCAN) {
+            if (res != RESULT_OK || data == null) return;
+            com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult r =
+                com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.fromActivityResultIntent(data);
+            if (r == null || r.getPages() == null) return;
+            int slot = 0;
+            for (com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.Page pg : r.getPages()) insertImage(pg.getImageUri(), slot++);
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         if (req == PICK) insertImage(data.getData());
         else if (req == PICK_PDF) insertPdf(data.getData());
     }
 
     private static final int PICK_PDF = 42;
+    private static final int SCAN = 44;
+
+    /** 📷 SCAN: Google's document scanner – finds the sheet's edges, flattens, straightens, lets you rotate.
+     *  Only the clean pages land on the board, side by side. Without Play services: the live camera bubble. */
+    private void scanDoc() {
+        com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions o =
+            new com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(6)
+                .setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build();
+        com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(o).getStartScanIntent(this)
+            .addOnSuccessListener(sender -> {
+                try { startIntentSenderForResult(sender, SCAN, null, 0, 0, 0); }
+                catch (Exception e) { toggleCam(); }
+            })
+            .addOnFailureListener(e -> {
+                Toast.makeText(this, L.t("Scanner nicht verfügbar – Live-Kamera stattdessen"), Toast.LENGTH_SHORT).show();
+                toggleCam();
+            });
+    }
 
     private void pickPdf() {
         Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
@@ -1987,7 +2020,9 @@ public class BoardActivity extends Activity {
     }
 
     /** Copies the picture into the app (at most 2048 px), puts it in the middle of the view, ready to place. */
-    private void insertImage(Uri uri) {
+    private void insertImage(Uri uri) { insertImage(uri, 0); }
+
+    private void insertImage(Uri uri, int slot) {
         if (boardId == null) return;
         if (placing != null) finishPlacing();
         new Thread(() -> {
@@ -2032,7 +2067,7 @@ public class BoardActivity extends Activity {
                     w = h * pic.getWidth() / pic.getHeight();
                 }
                 // centre, but a little below the sticky header band so a new photo doesn't land under the chips
-                float cx = (board.getWidth() / 2f - board.tx) / board.zoom, cy = (board.getHeight() * 0.56f + dp(30) - board.ty) / board.zoom;
+                float cx = (board.getWidth() / 2f - board.tx) / board.zoom + slot * w * 1.06f, cy = (board.getHeight() * 0.56f + dp(30) - board.ty) / board.zoom;
                 s.pts = new float[]{cx - w / 2, cy - h / 2, w, h};
                 s.n = 4;
                 strokes.add(s);
