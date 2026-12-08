@@ -198,6 +198,7 @@ public class BoardActivity extends Activity {
         chips.addView(camChip);
         chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
         chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
+        chips.addView(chip(L.t("📄 WORD"), v -> pickDoc()));
         chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
         chips.addView(chip(L.t("TEILEN"), v -> share()));
         ui.addView(top);
@@ -310,7 +311,58 @@ public class BoardActivity extends Activity {
         bottom.addView(hs);
         ui.addView(bottom);
 
-        setContentView(root);
+        // Split screen: a Word file on the left, the board on the right (the divider drags).
+        LinearLayout split = new LinearLayout(this);
+        split.setBackgroundColor(bg);
+        docPane = new LinearLayout(this);
+        docPane.setOrientation(LinearLayout.VERTICAL);
+        docPane.setBackgroundColor(card);
+        docPane.setVisibility(View.GONE);
+        LinearLayout docHead = new LinearLayout(this);
+        docHead.setGravity(Gravity.CENTER_VERTICAL);
+        docHead.setPadding(dp(14), dp(10), dp(8), dp(10));
+        docName = mono(11, ink2);
+        docName.setSingleLine(true);
+        docName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        docHead.addView(docName, new LinearLayout.LayoutParams(0, -2, 1f));
+        docHead.addView(chip(L.t("→ BOARD"), v -> docToBoard()));
+        docHead.addView(chip("✕", v -> closeDoc()));
+        docPane.addView(docHead);
+        docWeb = new android.webkit.WebView(this);
+        docWeb.getSettings().setJavaScriptEnabled(false);
+        docWeb.getSettings().setBuiltInZoomControls(true);
+        docWeb.getSettings().setDisplayZoomControls(false);
+        docWeb.getSettings().setAllowFileAccess(false);
+        docWeb.setBackgroundColor(night ? 0xFF121211 : 0xFFFFFFFF);
+        docPane.addView(docWeb, new LinearLayout.LayoutParams(-1, 0, 1f));
+        docGrip = new View(this) {
+            final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                gp.setColor(line);
+                c.drawRect(getWidth() / 2f - dp(1) / 2f, 0, getWidth() / 2f + dp(1) / 2f, getHeight(), gp);
+                gp.setColor(ink3);
+                c.drawRoundRect(getWidth() / 2f - dp(3), getHeight() / 2f - dp(28), getWidth() / 2f + dp(3), getHeight() / 2f + dp(28), dp(3), dp(3), gp);
+            }
+        };
+        docGrip.setBackgroundColor(bg);
+        docGrip.setVisibility(View.GONE);
+        docGrip.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                int w = Math.max(dp(220), Math.min(split.getWidth() - dp(260), (int) e.getRawX()));
+                docPane.getLayoutParams().width = w;
+                docPane.requestLayout();
+            } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                prefs.edit().putInt("docW", docPane.getLayoutParams().width).apply();
+            }
+            return true;
+        });
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 700;
+        if (!wide) split.setOrientation(LinearLayout.VERTICAL);         // phone / portrait: doc on top
+        split.addView(docPane, wide ? new LinearLayout.LayoutParams(prefs.getInt("docW", (int) (getResources().getDisplayMetrics().widthPixels * 0.45f)), -1)
+                                    : new LinearLayout.LayoutParams(-1, 0, 0.45f));
+        split.addView(docGrip, wide ? new LinearLayout.LayoutParams(dp(16), -1) : new LinearLayout.LayoutParams(-1, dp(1)));
+        split.addView(root, wide ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-1, 0, 0.55f));
+        setContentView(split);
         getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null && !night) {
             int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -320,7 +372,8 @@ public class BoardActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                ui.setPadding(i.left, i.top, i.right, i.bottom);
+                ui.setPadding(docPane.getVisibility() == View.VISIBLE ? 0 : i.left, i.top, i.right, i.bottom);
+                docPane.setPadding(i.left, i.top, 0, i.bottom);
             }
             return in;
         });
@@ -329,6 +382,8 @@ public class BoardActivity extends Activity {
         if (boardId == null || !boardFile(boardId).exists() && listBoards().length() == 0) newBoard();
         else open(boardId);
         paintTools();
+        if (prefs.getBoolean("docOpen", false) && new File(getFilesDir(), "board_doc.docx").exists()
+            && !Intent.ACTION_VIEW.equals(getIntent().getAction())) new Thread(this::showDoc, "arc-board-doc").start();
         takeShared(getIntent());
     }
 
@@ -1453,7 +1508,8 @@ public class BoardActivity extends Activity {
                 current = null;
                 invalidate();
                 save();
-                if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
+                if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
+                else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
                 invalidate();
@@ -1489,6 +1545,7 @@ public class BoardActivity extends Activity {
         boolean strictCoach = prefs.getBoolean("coachStrict", true);
         String[] items = {
             L.t("✅ Blatt korrigieren (mit Buddy)"),
+            L.t("🧮 x lösen – Schritt für Schritt"),
             L.t("📚 Struktur – Begriffe sortieren"),
             L.t("📝 Titel + Zusammenfassung"),
             L.t("➕ Ergänzen (lila +)"),
@@ -1500,16 +1557,17 @@ public class BoardActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
             switch (i) {
                 case 0: aiRun("pruefen"); break;
-                case 1: aiRun("struktur"); break;
-                case 2: aiRun("zusammenfassung"); break;
-                case 3: aiRun("ergaenzen"); break;
-                case 4: aiRun("korrigieren"); break;
-                case 6: aiClear(); break;
-                case 7:
+                case 1: aiRun("loesen"); break;
+                case 2: aiRun("struktur"); break;
+                case 3: aiRun("zusammenfassung"); break;
+                case 4: aiRun("ergaenzen"); break;
+                case 5: aiRun("korrigieren"); break;
+                case 7: aiClear(); break;
+                case 8:
                     prefs.edit().putBoolean("coachStrict", !strictCoach).apply();
                     Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
                     break;
-                case 5:
+                case 6:
                     prefs.edit().putBoolean("autoResult", !auto).apply();
                     Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
                     break;
@@ -1587,7 +1645,16 @@ public class BoardActivity extends Activity {
         if (aiBusy) return;
         if (placing != null) finishPlacing();
         List<Stroke> list = new ArrayList<>();
-        for (Stroke s : strokes) if (!isAi(s)) list.add(s);
+        RectF seen = new RectF(-board.tx / board.zoom, -board.ty / board.zoom,
+            (board.getWidth() - board.tx) / board.zoom, (board.getHeight() - board.ty) / board.zoom);
+        for (Stroke s : strokes) if (!isAi(s) && RectF.intersects(box(s), seen)) list.add(s);   // only what's on screen
+        if (contentBox(list) == null) { list.clear(); for (Stroke s : strokes) if (!isAi(s)) list.add(s); }
+        aiRunOn(mode, list, null);
+    }
+
+    /** Runs one AI mode on these strokes; anchor (if set) is where answers go below (e.g. the drawn circle). */
+    private void aiRunOn(String mode, List<Stroke> list, RectF anchor) {
+        if (aiBusy) return;
         RectF box = contentBox(list);
         if (box == null) { Toast.makeText(this, L.t("Das Board ist noch leer"), Toast.LENGTH_SHORT).show(); return; }
         float lh = letterH();
@@ -1601,7 +1668,7 @@ public class BoardActivity extends Activity {
         new Thread(() -> {
             try {
                 JSONObject o = aiPost(mode, img);
-                runOnUiThread(() -> { aiBusy = false; aiPlace(mode, o, box, view, lh); });
+                runOnUiThread(() -> { aiBusy = false; aiPlace(mode, o, anchor != null ? anchor : box, view, lh); });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     aiBusy = false;
@@ -1658,6 +1725,20 @@ public class BoardActivity extends Activity {
             span(sb, L.t("Zusammenfassung") + "\n", AI_BLUE, 1.15f);
             for (int k = 0; pts != null && k < pts.length(); k++) span(sb, "• " + pts.optString(k) + "\n", ink, 1f);
             if (pts != null && pts.length() > 0) writeHand(trim(sb), box.left, box.bottom + lh * 1.6f, lh * 1.05f, Math.max(box.width(), lh * 20), ink);
+        } else if ("loesen".equals(mode)) {
+            JSONArray st = o.optJSONArray("steps");
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+            for (int k = 0; st != null && k < st.length(); k++) {
+                String line = st.optString(k);
+                int bar = line.indexOf('|');
+                if (bar > 0) {
+                    span(sb, line.substring(0, bar).trim(), ink, 1f);
+                    span(sb, "   " + line.substring(bar + 1).trim() + "\n", AI_BLUE, 0.8f);
+                } else span(sb, line + "\n", ink, 1f);
+            }
+            String res = o.optString("result");
+            if (!res.isEmpty()) span(sb, res + "\n", AI_GREEN, 1.3f);
+            if (sb.length() > 0) writeHand(trim(sb), box.left, box.bottom + lh * 1.6f, lh * 1.1f, Math.max(box.width(), lh * 18), ink);
         } else {
             boolean fix = "korrigieren".equals(mode);
             JSONArray items = o.optJSONArray("items");
@@ -1677,7 +1758,7 @@ public class BoardActivity extends Activity {
         }
         int added = strokes.size() - before;
         if (added == 0) {
-            Toast.makeText(this, "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : "loesen".equals(mode) ? L.t("Keine Gleichung erkannt") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
             return;
         }
         redo.clear();
@@ -1897,6 +1978,42 @@ public class BoardActivity extends Activity {
         }
     };
 
+    /** ⭕ Circle an equation (it has an "=") → x is solved step by step under the circle. */
+    private boolean circleSolve(Stroke c) {
+        if (aiBusy || c.image != null || c.n < 60 || !prefs.getBoolean("circleSolve", true)) return false;
+        RectF r = box(c);
+        float lh = letterH();
+        if (r.width() < lh * 3 || r.height() < lh * 1.2f) return false;
+        int last = c.n - 3;
+        float gap = (float) Math.hypot(c.pts[0] - c.pts[last], c.pts[1] - c.pts[last + 1]);
+        if (gap > Math.max(r.width(), r.height()) * 0.3f) return false;          // not closed: just a line
+        float len = 0;
+        for (int k = 3; k + 1 < c.n; k += 3) len += (float) Math.hypot(c.pts[k] - c.pts[k - 3], c.pts[k + 1] - c.pts[k - 2]);
+        if (len < (r.width() + r.height()) * 1.5f) return false;                 // a loop goes all the way round
+        RectF inner = new RectF(r);
+        inner.inset(-lh * 0.3f, -lh * 0.3f);
+        List<Stroke> in = new ArrayList<>();
+        List<RectF> dashes = new ArrayList<>();
+        for (Stroke s : strokes) {
+            if (s == c || s.eraser || s.image != null) continue;
+            RectF q = box(s);
+            if (!inner.contains(q)) continue;
+            in.add(s);
+            if (dash(q, lh)) dashes.add(q);
+        }
+        if (in.size() < 3) return false;
+        boolean eq = false;                                                       // two stacked bars = "="
+        for (int i = 0; i < dashes.size() && !eq; i++)
+            for (int j = i + 1; j < dashes.size() && !eq; j++) {
+                RectF a = dashes.get(i), b = dashes.get(j);
+                eq = Math.abs(a.centerX() - b.centerX()) < lh && Math.abs(a.centerY() - b.centerY()) < lh * 0.9f && Math.abs(a.centerY() - b.centerY()) > lh * 0.1f;
+            }
+        if (!eq) return false;
+        Toast.makeText(this, L.t("🧮 Ich löse das …"), Toast.LENGTH_SHORT).show();
+        aiRunOn("loesen", in, r);
+        return true;
+    }
+
     /** One bar of an "=": short, flat, about letter-sized. */
     private static boolean dash(RectF r, float lh) {
         return r.width() > r.height() * 2.5f && r.width() > lh * 0.25f && r.width() < lh * 4 && r.height() < lh * 0.6f;
@@ -2000,6 +2117,97 @@ public class BoardActivity extends Activity {
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         if (req == PICK) insertImage(data.getData());
         else if (req == PICK_PDF) insertPdf(data.getData());
+        else if (req == PICK_DOC) openDoc(data.getData());
+    }
+
+    /* ---------- 📄 Word file side by side with the board ---------- */
+
+    private static final int PICK_DOC = 45;
+    private LinearLayout docPane;
+    private View docGrip;
+    private android.webkit.WebView docWeb;
+    private TextView docName;
+
+    private void pickDoc() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+                "application/octet-stream"});
+        try {
+            startActivityForResult(i, PICK_DOC);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, L.t("Keine Datei-Auswahl gefunden"), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Copies the file into the app (so it's still there next time) and shows it on the left. */
+    private void openDoc(Uri uri) {
+        String name = "Word";
+        try (android.database.Cursor c = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+        } catch (Exception ignored) { }
+        final String shown = name;
+        Toast.makeText(this, L.t("Word-Datei wird geöffnet …"), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            File keep = new File(getFilesDir(), "board_doc.docx");
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(keep)) {
+                if (in == null) throw new IOException("leer");
+                byte[] b = new byte[16384];
+                int r;
+                while ((r = in.read(b)) > 0) out.write(b, 0, r);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, L.t("Datei ließ sich nicht öffnen"), Toast.LENGTH_SHORT).show());
+                return;
+            }
+            prefs.edit().putString("docName", shown).putBoolean("docOpen", true).apply();
+            showDoc();
+        }, "arc-board-doc").start();
+    }
+
+    /** Off the UI thread: reads the kept copy and shows it. */
+    private void showDoc() {
+        File keep = new File(getFilesDir(), "board_doc.docx");
+        String html;
+        try (java.io.InputStream in = new FileInputStream(keep)) {
+            html = DocxHtml.convert(in, night);
+        } catch (Exception | OutOfMemoryError e) {
+            DiagLog.log("board doc failed: " + e);
+            runOnUiThread(() -> Toast.makeText(this, L.t("Nur .docx / .dotx lassen sich lesen (keine alten .doc)"), Toast.LENGTH_LONG).show());
+            return;
+        }
+        final String page = html;
+        runOnUiThread(() -> {
+            docName.setText(prefs.getString("docName", "Word"));
+            docWeb.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
+            docPane.setVisibility(View.VISIBLE);
+            docGrip.setVisibility(View.VISIBLE);
+            docPane.getRootView().requestApplyInsets();
+        });
+    }
+
+    private void closeDoc() {
+        docPane.setVisibility(View.GONE);
+        docGrip.setVisibility(View.GONE);
+        docWeb.loadUrl("about:blank");
+        prefs.edit().putBoolean("docOpen", false).apply();
+        docPane.getRootView().requestApplyInsets();
+    }
+
+    /** → BOARD: what you see of the Word page lands on the board as a picture to write on. */
+    private void docToBoard() {
+        int w = docWeb.getWidth(), h = docWeb.getHeight();
+        if (w <= 0 || h <= 0) return;
+        Bitmap shot;
+        try {
+            shot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        } catch (OutOfMemoryError e) {
+            return;
+        }
+        docWeb.draw(new Canvas(shot));
+        float scale = Math.min(1f, board.getWidth() * 0.8f / w);
+        float sw = w * scale, sh = h * scale;
+        placeShot(shot, (board.getWidth() - sw) / 2f, Math.max(dp(90), (board.getHeight() - sh) / 2f), sw, sh);
     }
 
     private static final int PICK_PDF = 42;
@@ -2115,8 +2323,22 @@ public class BoardActivity extends Activity {
 
     /** A picture shared to the whiteboard (Teilen → Dr. Overloaded). */
     private void takeShared(Intent i) {
-        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+        if (i == null) return;
+        String type = String.valueOf(i.getType());
+        boolean word = type.contains("wordprocessingml") || type.contains("msword");
+        if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
+            Uri d = i.getData();
+            i.setAction(Intent.ACTION_MAIN);
+            board.post(() -> openDoc(d));
+            return;
+        }
+        if (!Intent.ACTION_SEND.equals(i.getAction())) return;
         Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (word && u != null) {
+            i.setAction(Intent.ACTION_MAIN);
+            board.post(() -> openDoc(u));
+            return;
+        }
         i.setAction(Intent.ACTION_MAIN);          // only once (not again after a rotation)
         if (u != null) board.post(() -> insertImage(u));
     }
