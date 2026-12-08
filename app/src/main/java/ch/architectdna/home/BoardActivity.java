@@ -1606,10 +1606,26 @@ public class BoardActivity extends Activity {
                 runOnUiThread(() -> {
                     aiBusy = false;
                     if (coach != null) coach.hide();
-                    Toast.makeText(this, L.t("KI gerade nicht erreichbar") + " (" + e.getMessage() + ")", Toast.LENGTH_LONG).show();
+                    aiError(e);
                 });
             }
         }, "arc-board-ai").start();
+    }
+
+    /** The whole reason, readable and copyable (a toast cut it off at "T…"). */
+    private void aiError(Exception e) {
+        String why = String.valueOf(e.getMessage());
+        DiagLog.log("board ai failed: " + why);
+        TextView t = new TextView(this);
+        t.setText(why);
+        t.setTextIsSelectable(true);
+        t.setPadding(dp(22), dp(10), dp(22), 0);
+        new AlertDialog.Builder(this).setTitle(L.t("KI gerade nicht erreichbar")).setView(t)
+            .setPositiveButton("OK", null)
+            .setNeutralButton(L.t("Kopieren"), (d, i) -> {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("KI", why));
+            }).show();
     }
 
     private void aiPlace(String mode, JSONObject o, RectF box, RectF view, float lh) {
