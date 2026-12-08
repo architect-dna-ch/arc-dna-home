@@ -987,6 +987,7 @@ public class RouteActivity extends Activity {
 
     /** Dark bar icons on the light day background (after setContentView). */
     private void barIcons() {
+        getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT < 30 || getWindow().getInsetsController() == null) return;
         boolean light = bg != 0xFF0E0E0D && bg != 0xFF141413;
         int bits = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

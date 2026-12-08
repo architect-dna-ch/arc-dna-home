@@ -617,6 +617,7 @@ public class TaktActivity extends Activity {
     /** Calm the system bars: no forced contrast scrim, icons tinted to match the background. */
     private void calmBars(int bg) {
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().getDecorView();   // decor must exist first, or getInsetsController() crashes on Android 16
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController wic = getWindow().getInsetsController();
             if (wic != null) {

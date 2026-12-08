@@ -93,6 +93,20 @@ public class MoodActivity extends Activity {
         ask.setText(L.t("Wie geht's dir gerade?"));
         ask.setLetterSpacing(-0.03f);
         col.addView(ask, margins(-1, -2, dp(12)));
+        TextView auto = mono(11, ink2);
+        Runnable autoText = () -> auto.setText(FaceMood.enabled(this)
+            ? L.t("📷 AUTOMATISCH ALLE 15 MIN · AN — nur Lächeln & Augen, kein Bild gespeichert")
+            : L.t("📷 AUTOMATISCH PER GESICHT · AUS — tippen zum Einschalten"));
+        autoText.run();
+        auto.setPadding(0, 0, 0, dp(12));
+        auto.setOnClickListener(v -> {
+            boolean on = !FaceMood.enabled(this);
+            prefs.edit().putBoolean("faceAuto", on).apply();
+            if (on && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 5);
+            autoText.run();
+        });
+        col.addView(auto);
 
         LinearLayout faces = new LinearLayout(this);
         for (int i = 0; i < 5; i++) {

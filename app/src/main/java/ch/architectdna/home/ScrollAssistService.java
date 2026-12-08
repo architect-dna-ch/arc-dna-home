@@ -163,7 +163,21 @@ public class ScrollAssistService extends AccessibilityService implements HeadTra
         f.addAction(android.content.Intent.ACTION_USER_PRESENT);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, f, RECEIVER_NOT_EXPORTED);
         else registerReceiver(screen, f);
+        faceMood = new FaceMood(this, windows, main, new FaceMood.Host() {
+            @Override public boolean cameraFree() { return mode.equals("off") && !theftOn; }
+            @Override public boolean startForeground() { return foreground || goForeground(); }
+            @Override public void endForeground() {
+                if (foreground && mode.equals("off") && !theftOn) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    foreground = false;
+                }
+            }
+        });
+        faceMood.start();
     }
+
+    /** Stimmung by face every 15 min while the screen is in use (see FaceMood). */
+    private FaceMood faceMood;
 
     /**
      * Screen off / locked: the camera stops, no swipes on the lock screen or the shade. After
@@ -178,8 +192,10 @@ public class ScrollAssistService extends AccessibilityService implements HeadTra
                 currentPkg = "";
                 if (!mode.equals("off")) DiagLog.log("screen off: head scroll stopped");
                 apply("off");
+                if (faceMood != null) faceMood.stop();
             } else if (android.content.Intent.ACTION_USER_PRESENT.equals(i.getAction())) {
                 rainbowUntil = SystemClock.uptimeMillis() + 2600;    // the ring starts in the lock screen's rainbow
+                if (faceMood != null) faceMood.poke();
                 if (pill != null) pill.invalidate();
             }
             if (android.content.Intent.ACTION_USER_PRESENT.equals(i.getAction()) && !lockedPkg.isEmpty()) {
@@ -888,6 +904,7 @@ public class ScrollAssistService extends AccessibilityService implements HeadTra
 
     @Override
     public void onDestroy() {
+        if (faceMood != null) faceMood.stop();
         if (instance == this) instance = null;
         TheftWatch.stop();
         try {

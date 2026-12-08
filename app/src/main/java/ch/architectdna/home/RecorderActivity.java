@@ -169,6 +169,7 @@ public class RecorderActivity extends Activity {
         col.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         setContentView(root);
+        getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
             int bits = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;

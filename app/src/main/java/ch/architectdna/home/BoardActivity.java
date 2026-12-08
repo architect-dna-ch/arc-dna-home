@@ -311,6 +311,7 @@ public class BoardActivity extends Activity {
         ui.addView(bottom);
 
         setContentView(root);
+        getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null && !night) {
             int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;

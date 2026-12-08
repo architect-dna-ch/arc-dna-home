@@ -42,6 +42,7 @@ public class NexusActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF121211);
         game = new Game();
         setContentView(game);
+        getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
             getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
             getWindow().getInsetsController().setSystemBarsBehavior(

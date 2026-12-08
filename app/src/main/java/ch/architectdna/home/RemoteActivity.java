@@ -813,6 +813,7 @@ public class RemoteActivity extends Activity {
     }
 
     private void barIcons() {
+        getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT < 30 || getWindow().getInsetsController() == null) return;
         boolean light = bg == 0xFFFAFAF8;
         int bits = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
