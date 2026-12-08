@@ -270,6 +270,7 @@ public class BoardActivity extends Activity {
         row2.addView(snapChip);
         TextView undo = chipView("↶");
         undo.setOnClickListener(v -> {
+            if (undoMove()) return;
             if (strokes.isEmpty()) return;
             if (placing == strokes.get(strokes.size() - 1)) finishPlacing();
             redo.add(strokes.remove(strokes.size() - 1));
@@ -2196,7 +2197,7 @@ public class BoardActivity extends Activity {
         for (Stroke o : strokes) {
             if (o == lastLoop || o == st || o.eraser || isAi(o)) continue;
             RectF q = box(o);
-            if (!loop.contains(q.centerX(), q.centerY()) || q.width() > loop.width() * 1.1f) continue;
+            if (!insideLoop(lastLoop, o) || q.width() > loop.width() * 1.1f) continue;
             sel.add(o);
             if (selBox == null) selBox = new RectF(q); else selBox.union(q);
         }
@@ -2205,7 +2206,7 @@ public class BoardActivity extends Activity {
         int third = Math.max(0, (st.n / 3 / 3) * 3);
         boolean downFirst = Math.abs(st.pts[third + 1] - sy) > Math.abs(st.pts[third] - sx);
         boolean enter = downFirst && tx < sx - lh * 0.8f && ty > sy + lh * 0.4f;
-        float dx, dy;
+        float dx, dy, pushShift = 0;
         List<Stroke> pushed = new ArrayList<>();
         if (enter) {
             // the text line the loop sits on, and the block of lines it belongs to
@@ -2245,20 +2246,73 @@ public class BoardActivity extends Activity {
                 pushed.add(o);
                 reach = Math.max(reach, q.bottom);
             }
-            for (Stroke o : pushed) offset(o, 0, shift);
+            pushShift = shift;
         } else {
             dx = tx - selBox.left;
             dy = ty - selBox.centerY();
         }
+        Move m = new Move();
+        for (Stroke o : sel) { m.moved.add(o); m.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
+        for (Stroke o : pushed) { m.moved.add(o); m.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
+        m.loop = lastLoop; m.arrow = st;
+        for (Stroke o : pushed) offset(o, 0, pushShift);
         for (Stroke o : sel) offset(o, dx, dy);
         strokes.remove(lastLoop);
         strokes.remove(st);
         lastLoop = null;
         redo.clear();
+        m.count = strokes.size();
+        moves.add(m);
+        if (moves.size() > 20) moves.remove(0);
         board.rebuild();
         save();
         Toast.makeText(this, enter ? L.t("⏎ Neue Zeile") : L.t("✂ Verschoben"), Toast.LENGTH_SHORT).show();
         return true;
+    }
+
+    /** A loop+arrow move, so ↶ can put the words back (and shows the loop and arrow again). */
+    private static final class Move {
+        final List<Stroke> moved = new ArrayList<>();
+        final List<float[]> old = new ArrayList<>();
+        Stroke loop, arrow;
+        int count;
+    }
+    private final List<Move> moves = new ArrayList<>();
+
+    private boolean undoMove() {
+        if (moves.isEmpty()) return false;
+        Move m = moves.get(moves.size() - 1);
+        if (m.count != strokes.size()) { if (m.count > strokes.size()) moves.clear(); return false; }   // drew since: normal undo
+        moves.remove(moves.size() - 1);
+        for (int i = 0; i < m.moved.size(); i++) {
+            float[] o = m.old.get(i);
+            Stroke s = m.moved.get(i);
+            s.pts = java.util.Arrays.copyOf(o, Math.max(o.length, s.pts.length));
+        }
+        strokes.add(m.loop);
+        strokes.add(m.arrow);
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("↶ Zurückgesetzt"), Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
+    /** Is most of this stroke inside the drawn loop (its real shape, not its box)? */
+    private static boolean insideLoop(Stroke loop, Stroke o) {
+        if (o.image != null) return pip(loop, o.pts[0] + o.pts[2] / 2, o.pts[1] + o.pts[3] / 2);
+        int in = 0, all = 0;
+        for (int k = 0; k + 1 < o.n; k += 3) { all++; if (pip(loop, o.pts[k], o.pts[k + 1])) in++; }
+        return all > 0 && in * 10 >= all * 7;
+    }
+
+    private static boolean pip(Stroke c, float x, float y) {
+        boolean in = false;
+        int m = c.n / 3;
+        for (int i = 0, j = m - 1; i < m; j = i++) {
+            float xi = c.pts[i * 3], yi = c.pts[i * 3 + 1], xj = c.pts[j * 3], yj = c.pts[j * 3 + 1];
+            if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) in = !in;
+        }
+        return in;
     }
 
     private static void offset(Stroke o, float dx, float dy) {
