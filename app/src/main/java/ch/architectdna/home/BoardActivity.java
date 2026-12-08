@@ -1630,7 +1630,23 @@ public class BoardActivity extends Activity {
         return "data:image/jpeg;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
     }
 
+    /** Groq's free tier allows a few boards per minute: on "try again in Xs" wait that long and retry (twice at most). */
     private static JSONObject aiPost(String mode, String image) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return aiPostOnce(mode, image);
+            } catch (IOException e) {
+                String m = String.valueOf(e.getMessage());
+                java.util.regex.Matcher w = java.util.regex.Pattern.compile("(?i)try again in ([\\d.]+)\\s*(ms|s)").matcher(m);
+                if (attempt >= 2 || !m.toLowerCase(java.util.Locale.ROOT).contains("rate limit")) throw e;
+                double secs = w.find() ? Double.parseDouble(w.group(1)) / ("ms".equalsIgnoreCase(w.group(2)) ? 1000 : 1) : 10;
+                if (secs > 40) throw e;
+                Thread.sleep((long) (secs * 1000) + 800);
+            }
+        }
+    }
+
+    private static JSONObject aiPostOnce(String mode, String image) throws Exception {
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(AI_URL).openConnection();
         c.setConnectTimeout(15_000);
         c.setReadTimeout(45_000);

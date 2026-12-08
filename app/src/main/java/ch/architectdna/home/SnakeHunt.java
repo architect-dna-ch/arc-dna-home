@@ -27,7 +27,7 @@ final class SnakeHunt extends View {
     }
 
     private static final long ROUND_MS = 60_000;
-    private static final float CELL = 14f;
+    private static final float CELL = 10f;
 
     private final Host host;
     private final float d;
@@ -119,8 +119,8 @@ final class SnakeHunt extends View {
 
     private void spawn() {
         int lvl = caught;
-        length = 26 + lvl * 7;
-        speed = (90 + lvl * 16) * d;                       // px per second
+        length = 34 + lvl * 8;
+        speed = (85 + lvl * 14) * d;                       // px per second
         trail.clear();
         for (int tries = 0; tries < 60; tries++) {
             hx = getWidth() * (0.15f + rnd.nextFloat() * 0.7f);
@@ -191,33 +191,63 @@ final class SnakeHunt extends View {
         // wander: a gentle, changing curve
         turn += (rnd.nextFloat() - 0.5f) * 6f * dt;
         turn = Math.max(-2.2f, Math.min(2.2f, turn * 0.985f));
-        float look = 26 * d;
+        float look = 34 * d, reach = 16 * d;
         float nh = heading + turn * dt;
-        if (blocked(hx + (float) Math.cos(nh) * look, hy + (float) Math.sin(nh) * look, 12 * d)) {
-            // find the nearest free direction, left or right
-            float best = Float.NaN;
-            for (int k = 1; k <= 12 && Float.isNaN(best); k++) {
-                for (int sgn = -1; sgn <= 1; sgn += 2) {
-                    float a = heading + sgn * k * 0.26f;
-                    if (!blocked(hx + (float) Math.cos(a) * look, hy + (float) Math.sin(a) * look, 12 * d)) { best = a; break; }
-                }
+        // steer early: ink ahead (soft check, a cell's margin) bends the path smoothly
+        if (near(hx + (float) Math.cos(nh) * look, hy + (float) Math.sin(nh) * look)) {
+            float best = free(nh, look, true);
+            if (!Float.isNaN(best)) {
+                float da = angle(best - heading);
+                nh = heading + Math.signum(da) * Math.min(Math.abs(da), 7f * dt);
+                turn = 0;
             }
-            if (Float.isNaN(best)) {                         // walled in
+        }
+        // move: only real ink (hard check) stops it, so it can slip along lines and through gaps
+        float step = speed * dt;
+        float nx = hx + (float) Math.cos(nh) * step, ny = hy + (float) Math.sin(nh) * step;
+        if (hit(nx, ny) || hit(hx + (float) Math.cos(nh) * reach, hy + (float) Math.sin(nh) * reach)) {
+            float best = free(nh, reach, false);
+            if (Float.isNaN(best)) {                         // ink all around: walled in
                 if (stuckSince == 0) stuckSince = SystemClock.uptimeMillis();
-                if (SystemClock.uptimeMillis() - stuckSince > 1200) { catchIt(L.t("Eingesperrt! +2"), 2); return; }
-                heading += (float) Math.PI * dt * 2;
+                if (SystemClock.uptimeMillis() - stuckSince > 1000) catchIt(L.t("Eingesperrt! +2"), 2);
                 return;
             }
-            stuckSince = 0;
-            nh = heading + Math.signum(angle(best - heading)) * Math.min(Math.abs(angle(best - heading)), 9f * dt);
-            turn = 0;
-        } else stuckSince = 0;
+            nh = best;                                       // snap away from the wall
+            nx = hx + (float) Math.cos(nh) * step;
+            ny = hy + (float) Math.sin(nh) * step;
+        }
+        stuckSince = 0;
         heading = nh;
-        float nx = hx + (float) Math.cos(heading) * speed * dt, ny = hy + (float) Math.sin(heading) * speed * dt;
-        if (!blocked(nx, ny, 8 * d)) { hx = nx; hy = ny; }
+        hx = nx;
+        hy = ny;
         trail.add(0, new float[]{hx, hy});
         while (trail.size() > length * 3) trail.remove(trail.size() - 1);
     }
+
+    /** The free direction closest to {@code from}, or NaN if every way is ink. */
+    private float free(float from, float dist, boolean soft) {
+        for (int k = 1; k <= 12; k++) {
+            for (int sgn = -1; sgn <= 1; sgn += 2) {
+                float a = from + sgn * k * 0.26f;
+                float x = hx + (float) Math.cos(a) * dist, y = hy + (float) Math.sin(a) * dist;
+                if (soft ? !near(x, y) : !hit(x, y)) return a;
+            }
+        }
+        return Float.NaN;
+    }
+
+    /** Hard: exactly on ink or off the screen. */
+    private boolean hit(float x, float y) {
+        float m = 10 * d;
+        if (x < m || y < m || x > getWidth() - m || y > getHeight() - m) return true;
+        if (wall == null) return false;
+        float cell = CELL * d;
+        int cx = (int) (x / cell), cy = (int) (y / cell);
+        return cx >= 0 && cy >= 0 && cx < cols && cy < rows && wall[cy * cols + cx];
+    }
+
+    /** Soft: ink in this or a neighbouring cell (for steering early). */
+    private boolean near(float x, float y) { return blocked(x, y, 14 * d); }
 
     private static float angle(float a) {
         while (a > Math.PI) a -= (float) (Math.PI * 2);
@@ -244,7 +274,7 @@ final class SnakeHunt extends View {
         if (running) step(dt);
 
         // body: from tail to head, circles that grow towards the head, with darker stripes
-        float r0 = 9 * d;
+        float r0 = 11 * d;
         int n = Math.min(trail.size(), length * 3);
         for (int i = n - 1; i >= 0; i -= 3) {
             float[] p = trail.get(i);
