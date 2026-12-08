@@ -41,7 +41,7 @@ public class MoodActivity extends Activity {
     private int bg, card, line, ink, ink2, ink3, rust;
     private Heat heat;
     private Trend trend;
-    private TextView insight, recent;
+    private TextView insight, recent, care;
     private EditText note;
 
     @Override
@@ -158,6 +158,16 @@ public class MoodActivity extends Activity {
         insight.setPadding(dp(16), dp(14), dp(16), dp(14));
         insight.setBackground(box(card, rust, 18));
         col.addView(insight, margins(-1, -2, dp(10)));
+        care = text(15, ink, false);
+        care.setLineSpacing(0, 1.3f);
+        care.setPadding(dp(16), dp(14), dp(16), dp(14));
+        care.setBackground(box(card, 0xFF5B8DEF, 18));
+        care.setVisibility(View.GONE);
+        care.setOnClickListener(v -> {
+            try { startActivity(new android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:147"))); }
+            catch (Exception ignored) { }
+        });
+        col.addView(care, margins(-1, -2, dp(10)));
 
         col.addView(section(L.t("— DIE LETZTEN 14 TAGE")), margins(-1, -2, dp(26)));
         trend = new Trend();
@@ -282,8 +292,33 @@ public class MoodActivity extends Activity {
                 .append(musicToday % 60).append(L.t(" min Musik."));
             insight.setText(b.toString().trim());
         }
+        careCheck(a);
         heat.invalidate();
         trend.invalidate();
+    }
+
+    /** Two weeks of mostly tired / flat faces AND smiling on cue rarely works → a quiet, honest check-in.
+     *  A camera can't diagnose anything; this only asks, and says where to talk. */
+    private void careCheck(JSONArray a) {
+        long from = System.currentTimeMillis() - 14 * 86_400_000L;
+        int n = 0, low = 0, cues = 0, cueOk = 0;
+        java.util.HashSet<Long> days = new java.util.HashSet<>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || !o.optBoolean("auto") || o.optLong("at") < from) continue;
+            n++;
+            days.add(o.optLong("at") / 86_400_000L);
+            if (o.optInt("m") <= 3 && o.optInt("face", 0) < 25) low++;
+            if (o.has("cue")) { cues++; if (o.optInt("cue") >= 45) cueOk++; }
+        }
+        boolean show = n >= 20 && days.size() >= 6 && low >= n * 0.8f && (cues < 8 || cueOk < cues * 0.3f);
+        care.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        care.setText(L.t("💙 Seit zwei Wochen wirkt dein Gesicht meistens müde oder leer")
+            + (cues >= 8 ? L.t(", und auch das Lächeln auf Abruf klappt selten") : "")
+            + L.t(".\nEine Kamera erkennt keine Depression. Aber wenn es sich innen auch so anfühlt – keine Freude, keine Hoffnung, alles schwer: "
+            + "Das ist kein Versagen, und du musst es nicht allein tragen. Sprich mit jemandem: Hausarzt, Schulsozialarbeit, "
+            + "oder anonym und rund um die Uhr 147 (Pro Juventute) · 143 (Die Dargebotene Hand).\nTippen = 147 anrufen."));
     }
 
     /* ---------- views ---------- */

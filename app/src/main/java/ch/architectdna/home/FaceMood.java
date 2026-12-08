@@ -82,6 +82,14 @@ final class FaceMood implements LifecycleOwner {
     private float smileSum, eyeSum;
     private int seen, frames;
     private Island island;
+    // Silent look 1 min before the island: the honest face, before you know you're being looked at.
+    private boolean silentRun;
+    private float preSmile = -1, preEyes;
+    private long preAt;
+    private final Runnable visibleLook = () -> {
+        if (canLook()) look(false);
+        else logPreOnly();
+    };
 
     FaceMood(Context c, WindowManager w, Handler h, Host host) {
         ctx = c;
@@ -105,6 +113,7 @@ final class FaceMood implements LifecycleOwner {
 
     void stop() {
         main.removeCallbacks(tick);
+        main.removeCallbacks(visibleLook);
         finish(false);
         if (island != null) island.remove();
     }
@@ -120,7 +129,7 @@ final class FaceMood implements LifecycleOwner {
             main.removeCallbacks(this);
             long since = System.currentTimeMillis() - prefs.getLong("faceAt", 0);
             if (since < EVERY - 30_000) { main.postDelayed(this, EVERY - since); return; }
-            if (canLook()) look();
+            if (canLook()) look(true);
             main.postDelayed(this, canLook() || looking ? EVERY : 2 * 60_000);
         }
     };
@@ -136,15 +145,18 @@ final class FaceMood implements LifecycleOwner {
         return host.cameraFree();
     }
 
-    private void look() {
+    private void look(boolean silent) {
         if (!host.startForeground()) { DiagLog.log("face mood: no foreground"); return; }
         looking = true;
+        silentRun = silent;
         smileSum = 0;
         eyeSum = 0;
         seen = 0;
         frames = 0;
-        if (island == null) island = new Island();
-        island.reading();
+        if (!silent) {
+            if (island == null) island = new Island();
+            island.reading();
+        }
         if (detector == null) detector = FaceDetection.getClient(new FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
@@ -208,25 +220,56 @@ final class FaceMood implements LifecycleOwner {
         lifecycle.setCurrentState(Lifecycle.State.CREATED);
         host.endForeground();
         prefs.edit().putLong("faceAt", System.currentTimeMillis()).apply();
-        if (!judge) { if (island != null) island.remove(); return; }
+        if (!judge) { if (island != null && !silentRun) island.remove(); return; }
         float smile, eyes;
         int n;
         synchronized (this) { n = seen; smile = n == 0 ? 0 : smileSum / n; eyes = n == 0 ? 0 : eyeSum / n; }
+        if (silentRun) {                                   // keep it quiet; the island comes in a minute
+            preSmile = n < 2 ? -1 : smile;
+            preEyes = eyes;
+            preAt = System.currentTimeMillis();
+            DiagLog.log("face mood silent: " + (n < 2 ? "no face" : "smile " + Math.round(smile * 100)));
+            main.removeCallbacks(visibleLook);
+            main.postDelayed(visibleLook, 60_000);
+            return;
+        }
+        boolean pre = preSmile >= 0 && System.currentTimeMillis() - preAt < 4 * 60_000;
+        if (n < 2 && pre) { logPreOnly(); island.result("👀", L.t("kein Gesicht gesehen"), false); return; }
         if (n < 2) {
             DiagLog.log("face mood: no face (" + frames + " frames)");
             if (island != null) island.result("👀", L.t("kein Gesicht gesehen"), false);
             return;
         }
-        String[] est = estimate(smile, eyes);
+        String[] cue = estimate(smile, eyes);
+        String[] still = pre ? estimate(preSmile, preEyes) : cue;   // the mood counts the unwatched face
+        try {
+            JSONObject o = new JSONObject().put("at", System.currentTimeMillis()).put("m", Integer.parseInt(still[2]))
+                .put("auto", true).put("cue", Math.round(smile * 100));
+            if (pre) o.put("face", Math.round(preSmile * 100)).put("n", L.t("📷 still: ") + still[0] + L.t(" · auf Abruf: ") + cue[0]);
+            else o.put("face", Math.round(smile * 100)).put("n", L.t("📷 geschätzt: ") + cue[0]);
+            append(o);
+        } catch (Exception ignored) { }
+        preSmile = -1;
+        DiagLog.log("face mood: smile " + Math.round(smile * 100) + " eyes " + Math.round(eyes * 100) + " → " + cue[0]);
+        if (island != null) island.result(cue[1], pre ? L.t("vorher ") + still[0] + " → " + cue[0] : cue[0] + L.t(" · notiert"), true);
+    }
+
+    /** The island couldn't come (screen off, camera busy): the silent look still counts. */
+    private void logPreOnly() {
+        if (preSmile < 0 || System.currentTimeMillis() - preAt > 4 * 60_000) return;
+        String[] still = estimate(preSmile, preEyes);
+        try {
+            append(new JSONObject().put("at", preAt).put("m", Integer.parseInt(still[2])).put("auto", true)
+                .put("face", Math.round(preSmile * 100)).put("n", L.t("📷 still: ") + still[0]));
+        } catch (Exception ignored) { }
+        preSmile = -1;
+    }
+
+    private void append(JSONObject o) {
         JSONArray log;
         try { log = new JSONArray(prefs.getString("log", "[]")); } catch (Exception e) { log = new JSONArray(); }
-        try {
-            log.put(new JSONObject().put("at", System.currentTimeMillis()).put("m", Integer.parseInt(est[2]))
-                .put("n", L.t("📷 geschätzt: ") + est[0]).put("auto", true).put("face", Math.round(smile * 100)));
-        } catch (Exception ignored) { }
+        log.put(o);
         prefs.edit().putString("log", log.toString()).apply();
-        DiagLog.log("face mood: smile " + Math.round(smile * 100) + " eyes " + Math.round(eyes * 100) + " → " + est[0]);
-        if (island != null) island.result(est[1], est[0] + L.t(" · notiert"), true);
     }
 
     /** {label, emoji, mood 1..5}. Smiling is readable, sadness isn't – so 2 ("müde") is the floor. */
