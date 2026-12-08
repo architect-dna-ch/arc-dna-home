@@ -55,7 +55,7 @@ public class SchoolActivity extends Activity {
     static final class Ev {
         long start, end;
         boolean allDay;
-        String title = "", where = "";
+        String title = "", where = "", meta = "";
     }
 
     private static final Pattern EXAM = Pattern.compile(
@@ -566,6 +566,7 @@ public class SchoolActivity extends Activity {
             switch (name) {
                 case "SUMMARY": e.title = unescape(val); break;
                 case "LOCATION": e.where = unescape(val); break;
+                case "DESCRIPTION": case "CATEGORIES": e.meta += " " + unescape(val); break;
                 case "DTSTART": e.start = time(key, val); e.allDay = val.length() == 8; break;
                 case "DTEND": e.end = time(key, val); break;
                 case "RRULE": rrule = val; break;
@@ -592,7 +593,7 @@ public class SchoolActivity extends Activity {
             if (s > until || s > horizon) break;
             if (s + len > past && !ex.contains(s)) {
                 Ev n = new Ev();
-                n.start = s; n.end = s + len; n.allDay = e.allDay; n.title = e.title; n.where = e.where;
+                n.start = s; n.end = s + len; n.allDay = e.allDay; n.title = e.title; n.where = e.where; n.meta = e.meta;
                 out.add(n);
             }
             c.add(Calendar.WEEK_OF_YEAR, interval);
@@ -626,7 +627,7 @@ public class SchoolActivity extends Activity {
         return s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim();
     }
 
-    private static boolean isExam(Ev e) { return EXAM.matcher(e.title).find(); }
+    private static boolean isExam(Ev e) { return EXAM.matcher(e.title).find() || EXAM.matcher(e.meta).find(); }
 
     /* ---------------- small helpers ---------------- */
 
