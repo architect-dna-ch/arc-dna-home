@@ -590,7 +590,7 @@ public class BoardActivity extends Activity {
     private static final String[] EMOJI = {
         "⭐", "✅", "❌", "❗", "❓", "💡", "🔥", "💯", "👍", "👎", "💪", "🎯", "📌", "📎", "✏️", "📚", "🧠", "⚠️",
         "❤️", "🤍", "😀", "😅", "😊", "😢", "😡", "😴", "🤔", "🙏", "🤲", "🕌", "🌙", "☕", "🍎", "🏆", "🥇", "🎉",
-        "✨", "➡️", "⬅️", "⬆️", "⬇️", "↩️", "🔁", "⏰", "📅", "📝", "🗣️", "👀", "🤝", "⚖️", "🏁", "🚀", "🌱", "🧩"};
+        "✨", "➡️", "⬅️", "⬆️", "⬇️", "↩️", "🔁", "⏰", "📅", "📝", "👀", "🤝", "⚖️", "🏁", "🚀", "🌱", "🧩"};
     private android.widget.ScrollView stickerPanel;
 
     private void stickerToggle() {
@@ -1905,7 +1905,9 @@ public class BoardActivity extends Activity {
                 }
                 invalidate();
             } else if ((a == MotionEvent.ACTION_UP) && current != null) {
-                if (!current.eraser && current.n <= 12 && current.n >= 3 && playVoiceAt(current.pts[0], current.pts[1])) {
+                RectF tapBox = box(current);
+                boolean tap = Math.max(tapBox.width(), tapBox.height()) * zoom < dp(18);   // a tap, finger or pen, however many points
+                if (!current.eraser && current.n >= 3 && tap && playVoiceAt(tapBox.centerX(), tapBox.centerY())) {
                     current = null;                         // a tap on a 🗣 voice sticker plays it, no dot
                     invalidate();
                     return true;
@@ -3216,15 +3218,31 @@ public class BoardActivity extends Activity {
             if (hit) picked.add(c);
         }
         if (picked.size() < 2) { Toast.makeText(this, L.t("Mindestens zwei Wolken einkreisen"), Toast.LENGTH_SHORT).show(); return; }
-        int n = picked.size(), cols = (int) Math.ceil(Math.sqrt(n)), rows = (n + cols - 1) / cols;
+        // Rows stay rows: clouds side by side stay side by side (a phrase stays a phrase), the gaps get even.
+        int n = picked.size();
+        picked.sort((p1, p2) -> Float.compare(p1[1], p2[1]));
+        List<List<float[]>> rowsL = new ArrayList<>();
+        for (float[] c : picked) {
+            List<float[]> row = null;
+            for (List<float[]> r : rowsL) {
+                float rt = Float.MAX_VALUE, rb = -Float.MAX_VALUE;
+                for (float[] q : r) { rt = Math.min(rt, q[1]); rb = Math.max(rb, q[3]); }
+                float ov = Math.min(rb, c[3]) - Math.max(rt, c[1]);
+                if (ov > Math.min(rb - rt, c[3] - c[1]) * 0.35f) { row = r; break; }
+            }
+            if (row == null) { row = new ArrayList<>(); rowsL.add(row); }
+            row.add(c);
+        }
         float gap = dp(84);                                          // more than the cloud gap, so they stay separate clouds
-        float[] colW = new float[cols], rowH = new float[rows];
         float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE;
-        for (int i = 0; i < n; i++) {
-            float[] c = picked.get(i);
-            colW[i % cols] = Math.max(colW[i % cols], c[2] - c[0]);
-            rowH[i / cols] = Math.max(rowH[i / cols], c[3] - c[1]);
-            x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]);
+        for (float[] c : picked) { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); }
+        java.util.Map<float[], float[]> dest = new java.util.IdentityHashMap<>();
+        float y = y0;
+        for (List<float[]> row : rowsL) {
+            row.sort((p1, p2) -> Float.compare(p1[0], p2[0]));
+            float x = x0, rh = 0;
+            for (float[] c : row) { dest.put(c, new float[]{x, y}); x += c[2] - c[0] + gap; rh = Math.max(rh, c[3] - c[1]); }
+            y += rh + gap;
         }
         Move m = new Move();
         List<float[]> shift = new ArrayList<>();                     // per moved stroke: dx, dy
@@ -3232,10 +3250,7 @@ public class BoardActivity extends Activity {
         java.util.Set<Stroke> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (int i = 0; i < n; i++) {
             float[] c = picked.get(i);
-            int col = i % cols, row = i / cols;
-            float tx = x0, ty = y0;
-            for (int k = 0; k < col; k++) tx += colW[k] + gap;
-            for (int k = 0; k < row; k++) ty += rowH[k] + gap;
+            float tx = dest.get(c)[0], ty = dest.get(c)[1];
             float dx = tx - c[0], dy = ty - c[1];
             landing.add(new float[]{tx, ty, tx + c[2] - c[0], ty + c[3] - c[1], Math.abs(dx) + Math.abs(dy)});
             RectF cr = new RectF(c[0] - 1, c[1] - 1, c[2] + 1, c[3] + 1);
