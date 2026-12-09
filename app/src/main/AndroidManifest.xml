@@ -480,6 +480,7 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <activity android:name=".ScanActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity android:name=".KartActivity" android:exported="false" android:label="ARC Kart" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CodeActivity" android:exported="false" android:label="ARC Code" />
 

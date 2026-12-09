@@ -212,7 +212,8 @@ public class BoardActivity extends Activity {
         abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
         chips.addView(abrufChip);
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
-        View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
+        View camChip = chip(L.t("📷 SCAN"), v -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN_FULL));
+        camChip.setOnLongClickListener(v -> { scanDoc(); return true; });   // Google's scanner (edge crop) on long-press
         camChip.setOnLongClickListener(v -> { toggleCam(); return true; });     // hold = live camera bubble
         chips.addView(camChip);
         chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
@@ -3873,6 +3874,14 @@ public class BoardActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == SCAN_FULL) {
+            if (res != RESULT_OK || data == null) return;
+            java.util.ArrayList<String> u = data.getStringArrayListExtra(ScanActivity.EXTRA_URIS);
+            if (u == null) return;
+            int slot = 0;
+            for (String s : u) insertImage(Uri.parse(s), slot++);
+            return;
+        }
         if (req == SCAN) {
             if (res != RESULT_OK || data == null) return;
             com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult r =
@@ -3990,6 +3999,7 @@ public class BoardActivity extends Activity {
 
     private static final int PICK_PDF = 42;
     private static final int SCAN = 44;
+    private static final int SCAN_FULL = 49;
 
     /** 📷 SCAN: Google's document scanner – finds the sheet's edges, flattens, straightens, lets you rotate.
      *  Only the clean pages land on the board, side by side. Without Play services: the live camera bubble. */
