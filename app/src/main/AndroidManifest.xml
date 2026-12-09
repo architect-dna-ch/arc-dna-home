@@ -480,6 +480,8 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <activity android:name=".CodeActivity" android:exported="false" android:label="ARC Code" />
+
         <!-- 📵 black cover over the broken top of a phone screen, started over USB from the tablet -->
         <service
             android:name=".ScreenCoverService"
@@ -1308,6 +1310,18 @@
             android:label="ARC Flexplan"
             android:roundIcon="@drawable/ic_line_plan"
             android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchCode"
+            android:exported="true"
+            android:icon="@drawable/ic_line_code"
+            android:label="ARC Code"
+            android:roundIcon="@drawable/ic_line_code"
+            android:targetActivity=".CodeActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
