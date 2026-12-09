@@ -775,7 +775,14 @@ public class SchoolActivity extends Activity {
                 events.addAll(parse(new String(o.toByteArray(), StandardCharsets.UTF_8)));
             } catch (Exception ignored) { }
         }
-        events.addAll(manualEvents(ctx));
+        // own entries, unless the school feed already has that exam on the same day
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT);
+        for (Ev m : manualEvents(ctx)) {
+            String key = m.title.split("[ \\-]")[0].toLowerCase(Locale.ROOT), d = day.format(m.start);
+            boolean dup = false;
+            for (Ev e : events) if (isExam(e) && day.format(e.start).equals(d) && e.title.toLowerCase(Locale.ROOT).startsWith(key)) { dup = true; break; }
+            if (!dup) events.add(m);
+        }
         Collections.sort(events, (a, b) -> Long.compare(a.start, b.start));
         // the same lesson from two feeds once only
         Set<String> seen = new HashSet<>();
@@ -795,6 +802,15 @@ public class SchoolActivity extends Activity {
                 a.put(new org.json.JSONObject().put("t", "FRW Test 3").put("d", "2026-12-14").put("h", ""));
                 a.put(new org.json.JSONObject().put("t", "TU Test 2").put("d", "2026-12-15").put("h", ""));
                 p.edit().putString("manualExams", a.toString()).putBoolean("examSeed1", true).apply();
+            }
+            if (!p.getBoolean("examSeed2", false)) {          // from the schulNetz Prüfungsplan, January 2027
+                org.json.JSONArray a = new org.json.JSONArray(p.getString("manualExams", "[]"));
+                a.put(new org.json.JSONObject().put("t", "FRW Prüfung").put("d", "2027-01-11").put("h", "10:30"));
+                a.put(new org.json.JSONObject().put("t", "WR Prüfung").put("d", "2027-01-11").put("h", "13:50"));
+                a.put(new org.json.JSONObject().put("t", "TU Prüfung").put("d", "2027-01-12").put("h", "14:50"));
+                a.put(new org.json.JSONObject().put("t", "WR Prüfung").put("d", "2027-01-18").put("h", "13:50"));
+                a.put(new org.json.JSONObject().put("t", "Französisch Prüfung").put("d", "2027-01-19").put("h", "07:45"));
+                p.edit().putString("manualExams", a.toString()).putBoolean("examSeed2", true).apply();
             }
             return new org.json.JSONArray(p.getString("manualExams", "[]"));
         } catch (Exception e) { return new org.json.JSONArray(); }

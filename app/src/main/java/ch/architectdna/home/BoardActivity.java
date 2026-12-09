@@ -1135,14 +1135,171 @@ public class BoardActivity extends Activity {
         overview.setTranslationY(dp(30));
         overview.animate().alpha(1f).translationY(0).setDuration(240).start();
 
+        overview.post(() -> fillBoards(grid, sv, cols));
+        classifyBoards(grid, sv, cols);
+    }
+
+    /* ---------------- ▦ boards sorted by subject and chapter ---------------- */
+
+    private static final String[] SUBJECTS = {"Mathe", "Deutsch", "Französisch", "Englisch", "FRW", "W&R", "TU", "Geschichte", "Sonstiges"};
+    /** Keywords per subject (same order as SUBJECTS, minus Sonstiges). Title hits count 5×. */
+    private static final String[][] KEYS = {
+        {"gleichung", "funktion", "bruch", "brüche", "potenz", "wurzel", "ableitung", "term", "terme", "faktor", "klammer", "binom", "lineare", "quadratisch", "parabel", "geometrie", "winkel", "dreieck", "algebra", "rechnen", "lösungsmenge", "kürzen", "erweitern", "nenner", "mathe", "math"},
+        {"erörterung", "argument", "argumente", "argumentation", "stellungnahme", "verfasser", "autor", "gedicht", "roman", "novelle", "grammatik", "kommentar", "essay", "inhaltsangabe", "erzähler", "figur", "textsorte", "pro", "contra", "einleitung", "schluss", "hauptteil", "deutsch", "brainstorming", "mindmap", "these"},
+        {"je", "tu", "il", "elle", "nous", "vous", "ils", "est", "sont", "les", "des", "une", "avec", "pour", "dans", "être", "avoir", "unité", "français", "franz", "passé", "composé", "verbe", "c'est", "qu'il"},
+        {"the", "and", "is", "are", "you", "with", "this", "that", "unit", "english", "englisch", "vocabulary", "grammar", "tense", "would", "have"},
+        {"buchung", "buchungssatz", "konto", "konten", "soll", "haben", "bilanz", "erfolgsrechnung", "aktiven", "passiven", "debitoren", "kreditoren", "mwst", "abschreibung", "kasse", "aufwand", "ertrag", "journal", "kalkulation", "eigenkapital", "fremdkapital", "frw", "saldo", "rechnungswesen"},
+        {"recht", "gesetz", "vertrag", "or", "zgb", "art", "markt", "nachfrage", "angebot", "bip", "wirtschaft", "konjunktur", "inflation", "staat", "steuern", "unternehmen", "bedürfnis", "bedürfnisse", "zins", "güter", "w&r", "rechtsgeschäft", "kaufvertrag", "haftung"},
+        {"technik", "umwelt", "energie", "kraft", "newton", "joule", "watt", "physik", "chemie", "atom", "molekül", "ökologie", "co2", "klima", "geschwindigkeit", "masse", "dichte", "temperatur", "strom", "spannung", "volt", "arbeit", "work", "leistung", "tu", "beschleunigung", "m/s", "kg"},
+        {"krieg", "revolution", "jahrhundert", "kaiser", "demokratie", "verfassung", "weltkrieg", "geschichte", "mittelalter", "reformation", "kolonial"},
+    };
+
+    private JSONObject subjects() {
+        try { return new JSONObject(prefs.getString("boardSubj", "{}")); } catch (Exception e) { return new JSONObject(); }
+    }
+
+    private void saveSubjects(JSONObject o) { prefs.edit().putString("boardSubj", o.toString()).apply(); }
+
+    /** Subject + chapter from the board's title and the text ML Kit reads off it. */
+    static String[] classify(String title, String text) {
+        String all = (title + "\n" + text).toLowerCase(java.util.Locale.GERMAN);
+        String tl = title.toLowerCase(java.util.Locale.GERMAN);
+        java.util.Set<String> words = new java.util.HashSet<>(java.util.Arrays.asList(all.split("[^\\p{L}0-9&/']+")));
+        java.util.Set<String> tWords = new java.util.HashSet<>(java.util.Arrays.asList(tl.split("[^\\p{L}0-9&/']+")));
+        int best = -1; double bestScore = 0; String topic = "";
+        for (int k = 0; k < KEYS.length; k++) {
+            double sc = 0; String top = ""; double topW = 0;
+            for (String w : KEYS[k]) {
+                double hit = 0;
+                if (words.contains(w)) hit += 1;
+                if (tWords.contains(w)) hit += 5;
+                if (hit > 0 && w.length() > 4 && hit > topW) { topW = hit; top = w; }
+                sc += hit;
+            }
+            if (k == 2 || k == 3) sc *= 0.6;                         // small words show up everywhere
+            if (k == 0) {                                            // formulas: 3x+2 = …, x² …
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("[0-9a-z)]\\s*[+\\-=·*/]\\s*[0-9a-z(]").matcher(all);
+                int n = 0; while (m.find() && n < 12) n++;
+                sc += n * 0.5;
+            }
+            if (sc > bestScore) { bestScore = sc; best = k; topic = top; }
+        }
+        String subject = best >= 0 && bestScore >= 2 ? SUBJECTS[best] : "Sonstiges";
+        String chapter = "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\b(kapitel|kap\\.?|chapitre|chapter|unité|unite|unit|lektion|modul|thema)\\s*(\\d+(?:\\.\\d+)?)").matcher(title + "\n" + text);
+        if (m.find()) chapter = "Kap. " + m.group(2);
+        else {
+            m = java.util.regex.Pattern.compile("(?i)\\baufgabe\\s*([a-z]?\\d+)").matcher(title + "\n" + text);
+            if (m.find()) chapter = "Aufg. " + m.group(1).toUpperCase(java.util.Locale.ROOT);
+            else if (!topic.isEmpty() && !"Sonstiges".equals(subject)) chapter = Character.toUpperCase(topic.charAt(0)) + topic.substring(1);
+        }
+        return new String[]{subject, chapter};
+    }
+
+    /** Reads every board that is new or changed since its last sort, one after the other, then re-sorts the grid. */
+    private void classifyBoards(android.widget.GridLayout grid, android.widget.ScrollView sv, int cols) {
         JSONArray a = listBoards();
+        JSONObject sj = subjects();
+        List<JSONObject> todo = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            JSONObject cur = sj.optJSONObject(o.optString("id"));
+            if (cur == null || (!cur.optBoolean("manual") && cur.optLong("at") < o.optLong("at"))) todo.add(o);
+        }
+        if (todo.isEmpty()) return;
+        classifyNext(todo, 0, grid, sv, cols);
+    }
+
+    private void classifyNext(List<JSONObject> todo, int i, android.widget.GridLayout grid, android.widget.ScrollView sv, int cols) {
+        if (overview == null) return;
+        if (i >= todo.size()) { fillBoards(grid, sv, cols); return; }
+        JSONObject o = todo.get(i);
+        String id = o.optString("id"), title = o.optString("title");
+        Bitmap bm = preview(id, 2000, 1400);
+        com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+            .process(com.google.mlkit.vision.common.InputImage.fromBitmap(bm, 0))
+            .addOnCompleteListener(t -> {
+                String text = t.isSuccessful() && t.getResult() != null ? t.getResult().getText() : "";
+                String[] r = classify(title, text);
+                JSONObject sj = subjects();
+                try { sj.put(id, new JSONObject().put("s", r[0]).put("c", r[1]).put("at", System.currentTimeMillis())); } catch (Exception ignored) { }
+                saveSubjects(sj);
+                classifyNext(todo, i + 1, grid, sv, cols);
+            });
+    }
+
+    /** Tap the small line under a board: set its subject and chapter by hand (never overwritten again). */
+    private void pickSubject(String id, android.widget.GridLayout grid, android.widget.ScrollView sv, int cols) {
+        new AlertDialog.Builder(this).setTitle(L.t("Fach")).setItems(SUBJECTS, (d, which) -> {
+            JSONObject cur = subjects().optJSONObject(id);
+            EditText ch = new EditText(this);
+            ch.setHint(L.t("Kapitel / Thema (z. B. Kap. 4, Erörterung)"));
+            ch.setText(cur == null ? "" : cur.optString("c"));
+            new AlertDialog.Builder(this).setTitle(SUBJECTS[which]).setView(ch)
+                .setPositiveButton("OK", (d2, w2) -> {
+                    JSONObject sj = subjects();
+                    try { sj.put(id, new JSONObject().put("s", SUBJECTS[which]).put("c", ch.getText().toString().trim()).put("at", System.currentTimeMillis()).put("manual", true)); } catch (Exception ignored) { }
+                    saveSubjects(sj);
+                    fillBoards(grid, sv, cols);
+                }).show();
+        }).setNeutralButton(L.t("Automatisch"), (d, w) -> {
+            JSONObject sj = subjects();
+            sj.remove(id);
+            saveSubjects(sj);
+            classifyBoards(grid, sv, cols);
+        }).show();
+    }
+
+    private void fillBoards(android.widget.GridLayout grid, android.widget.ScrollView sv, int cols) {
+        grid.removeAllViews();
+        boolean bySubj = prefs.getBoolean("boardsBySubject", true);
+        JSONArray raw = listBoards();
+        JSONObject subj = subjects();
+        List<JSONObject> boards = new ArrayList<>();
+        for (int i = 0; i < raw.length(); i++) if (raw.optJSONObject(i) != null) boards.add(raw.optJSONObject(i));
+        java.util.List<String> order = java.util.Arrays.asList(SUBJECTS);
+        if (bySubj) {
+            java.util.Collections.sort(boards, (x, y) -> {
+                JSONObject sx = subj.optJSONObject(x.optString("id")), sy = subj.optJSONObject(y.optString("id"));
+                int ix = sx == null ? 99 : order.indexOf(sx.optString("s")), iy = sy == null ? 99 : order.indexOf(sy.optString("s"));
+                if (ix < 0) ix = 98;
+                if (iy < 0) iy = 98;
+                if (ix != iy) return ix - iy;
+                String cx = sx == null ? "" : sx.optString("c"), cy = sy == null ? "" : sy.optString("c");
+                int cc = cx.compareToIgnoreCase(cy);
+                return cc != 0 ? cc : Long.compare(y.optLong("at"), x.optLong("at"));
+            });
+        }
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d. MMM · HH:mm", java.util.Locale.GERMAN);
-        overview.post(() -> {
-            int cellW = (sv.getWidth() - dp(12) * (cols - 1)) / cols, cellH = cellW * 2 / 3;
-            for (int k = 0; k < a.length(); k++) {
-                JSONObject o = a.optJSONObject(k);
-                if (o == null) continue;
-                String id = o.optString("id");
+        int cellW = (sv.getWidth() - dp(12) * (cols - 1)) / cols, cellH = cellW * 2 / 3;
+        // the sort switch
+        TextView sw = mono(11, rust);
+        sw.setText(bySubj ? L.t("▦ NACH FACH SORTIERT · ANTIPPEN = NACH DATUM · ZEILE UNTER BOARD = FACH ÄNDERN") : L.t("🕒 NACH DATUM · ANTIPPEN = NACH FACH"));
+        sw.setPadding(0, 0, 0, dp(10));
+        sw.setOnClickListener(v -> { prefs.edit().putBoolean("boardsBySubject", !bySubj).apply(); fillBoards(grid, sv, cols); });
+        android.widget.GridLayout.LayoutParams swl = new android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED), android.widget.GridLayout.spec(0, cols));
+        grid.addView(sw, swl);
+        String lastGroup = null;
+        int col = 0;
+        for (int k = 0; k < boards.size(); k++) {
+            JSONObject o = boards.get(k);
+            String id = o.optString("id");
+            if (bySubj) {
+                JSONObject sj0 = subj.optJSONObject(id);
+                String g = sj0 == null ? L.t("Wird gelesen …") : sj0.optString("s");
+                if (!g.equals(lastGroup)) {
+                    lastGroup = g;
+                    TextView gh = new TextView(this);
+                    gh.setText(g);
+                    gh.setTextColor(ink);
+                    gh.setTextSize(22);
+                    gh.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+                    gh.setPadding(0, dp(k == 0 ? 0 : 14), 0, dp(8));
+                    grid.addView(gh, new android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED), android.widget.GridLayout.spec(0, cols)));
+                    col = 0;
+                }
+            }
                 LinearLayout cardV = new LinearLayout(this);
                 cardV.setOrientation(LinearLayout.VERTICAL);
                 GradientDrawable cb = new GradientDrawable();
@@ -1164,7 +1321,10 @@ public class BoardActivity extends Activity {
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 cardV.addView(name);
                 TextView when = mono(10, ink3);
-                when.setText(f.format(new java.util.Date(o.optLong("at"))).toUpperCase(java.util.Locale.GERMAN));
+                JSONObject sj = subj.optJSONObject(id);
+                String tag = sj == null ? "" : (sj.optString("s") + (sj.optString("c").isEmpty() ? "" : " · " + sj.optString("c")) + " · ");
+                when.setText((tag + f.format(new java.util.Date(o.optLong("at")))).toUpperCase(java.util.Locale.GERMAN));
+                when.setOnClickListener(v -> pickSubject(id, grid, sv, cols));
                 when.setPadding(dp(12), dp(2), dp(12), dp(10));
                 cardV.addView(when);
                 cardV.setOnClickListener(v -> {
@@ -1177,19 +1337,18 @@ public class BoardActivity extends Activity {
                     deleteBoard();
                     return true;
                 });
-                android.widget.GridLayout.LayoutParams gl = new android.widget.GridLayout.LayoutParams();
+                android.widget.GridLayout.LayoutParams gl = new android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED), android.widget.GridLayout.spec(col));
                 gl.width = cellW;
-                gl.setMargins(0, 0, (k % cols) < cols - 1 ? dp(12) : 0, dp(12));
+                gl.setMargins(0, 0, col < cols - 1 ? dp(12) : 0, dp(12));
                 grid.addView(cardV, gl);
-                // Little pop-in, one after the other.
+                col = (col + 1) % cols;
                 cardV.setAlpha(0f);
                 cardV.setScaleX(0.92f);
                 cardV.setScaleY(0.92f);
-                cardV.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40L * k).setDuration(220).start();
+                cardV.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(Math.min(600, 40L * k)).setDuration(220).start();
                 int w = Math.max(1, cellW), h = Math.max(1, cellH);
                 thumb.post(() -> thumb.setImageBitmap(preview(id, w, h)));
-            }
-        });
+        }
     }
 
     /** A board drawn small, fitted into w × h on the board colour. */
