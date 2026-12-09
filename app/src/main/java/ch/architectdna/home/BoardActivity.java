@@ -405,6 +405,7 @@ public class BoardActivity extends Activity {
         super.onPause();
         if (cam != null) cam.stop();
         if (head != null) headStop();
+        if (player != null) { player.release(); player = null; playing = null; }
         save();
     }
 
@@ -538,6 +539,7 @@ public class BoardActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 43 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) toggleCam();
+        if (code == 49 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) recordVoice();
         if (code == 47 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) headToggle();
     }
 
@@ -558,6 +560,16 @@ public class BoardActivity extends Activity {
         android.widget.GridLayout g = new android.widget.GridLayout(this);
         g.setColumnCount(3);
         g.setPadding(dp(6), dp(8), dp(6), dp(8));
+        TextView mic = new TextView(this);
+        mic.setText("🎙");
+        mic.setTextSize(28);
+        mic.setGravity(Gravity.CENTER);
+        GradientDrawable micBg = new GradientDrawable();
+        micBg.setColor(rust);
+        micBg.setCornerRadius(dp(14));
+        mic.setBackground(micBg);
+        mic.setOnClickListener(v -> recordVoice());
+        g.addView(mic, new android.widget.GridLayout.LayoutParams(new android.view.ViewGroup.LayoutParams(dp(52), dp(52))));
         for (String em : EMOJI) {
             TextView t = new TextView(this);
             t.setText(em);
@@ -578,6 +590,131 @@ public class BoardActivity extends Activity {
         lp.setMargins(0, dp(150), dp(30), dp(110));
         root.addView(stickerPanel, lp);
         Toast.makeText(this, L.t("Tippen = aufkleben · ziehen = schieben · zwei Finger: grösser + drehen"), Toast.LENGTH_LONG).show();
+    }
+
+    /* ---------- 🎙 voice note behind a sticker: record, it lands as 🗣 on the board, tap = play ---------- */
+
+    private android.media.MediaRecorder rec;
+    private android.media.MediaPlayer player;
+    private String playing;
+
+    private void recordVoice() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 49);
+            return;
+        }
+        String id = "voice_" + Long.toString(System.currentTimeMillis(), 36);
+        File audio = new File(pictureDir(), id + ".m4a");
+        try {
+            rec = Build.VERSION.SDK_INT >= 31 ? new android.media.MediaRecorder(this) : new android.media.MediaRecorder();
+            rec.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            rec.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            rec.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            rec.setAudioEncodingBitRate(64_000);
+            rec.setAudioSamplingRate(44_100);
+            rec.setOutputFile(audio.getPath());
+            rec.prepare();
+            rec.start();
+        } catch (Exception e) {
+            rec = null;
+            Toast.makeText(this, L.t("Mikrofon nicht verfügbar"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long t0 = SystemClock.elapsedRealtime();
+        TextView clock = new TextView(this);
+        clock.setTextSize(30);
+        clock.setGravity(Gravity.CENTER);
+        clock.setPadding(0, dp(18), 0, dp(6));
+        Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            long sec = (SystemClock.elapsedRealtime() - t0) / 1000;
+            clock.setText(String.format(java.util.Locale.ROOT, "🔴  %d:%02d", sec / 60, sec % 60));
+            clock.postDelayed(tick[0], 500);
+        };
+        tick[0].run();
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(L.t("🎙 Sprachnotiz")).setView(clock).setCancelable(false)
+            .setPositiveButton(L.t("■ STOPP"), (d, w) -> {
+                clock.removeCallbacks(tick[0]);
+                long ms = SystemClock.elapsedRealtime() - t0;
+                stopRec();
+                if (ms < 700) { audio.delete(); return; }
+                placeVoice(id, ms);
+            })
+            .setNegativeButton(L.t("Verwerfen"), (d, w) -> { clock.removeCallbacks(tick[0]); stopRec(); audio.delete(); })
+            .create();
+        dlg.show();
+    }
+
+    private void stopRec() {
+        if (rec == null) return;
+        try { rec.stop(); } catch (Exception ignored) { }
+        rec.release();
+        rec = null;
+    }
+
+    /** The sticker: 🗣 with a small ▶ and the length, saved as voice_<id>.png next to voice_<id>.m4a. */
+    private void placeVoice(String id, long ms) {
+        Bitmap bm = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tp.setTextSize(176);
+        tp.setTextAlign(Paint.Align.CENTER);
+        c.drawText("🗣️", 120, 170, tp);
+        Paint badge = new Paint(Paint.ANTI_ALIAS_FLAG);
+        badge.setColor(rust);
+        c.drawRoundRect(new RectF(96, 196, 252, 250), 27, 27, badge);
+        badge.setColor(0xFFFFFFFF);
+        badge.setTextSize(40);
+        badge.setFakeBoldText(true);
+        long sec = Math.max(1, ms / 1000);
+        c.drawText(String.format(java.util.Locale.ROOT, "▶ %d:%02d", sec / 60, sec % 60), 110, 237, badge);
+        String name = id + ".png";
+        try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) { bm.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        catch (IOException e) { Toast.makeText(this, L.t("Sticker ließ sich nicht speichern"), Toast.LENGTH_SHORT).show(); return; }
+        pictures.put(name, bm);
+        if (placing != null) finishPlacing();
+        float size = dp(80) / board.zoom;
+        float cx = (board.getWidth() * 0.45f - board.tx) / board.zoom, cy = (board.getHeight() * 0.5f - board.ty) / board.zoom;
+        Stroke s = new Stroke();
+        s.image = name;
+        s.width = -1;
+        s.pts = new float[]{cx - size / 2, cy - size / 2, size, size, 0, 0, 1, 1, 0};
+        s.n = 9;
+        strokes.add(s);
+        redo.clear();
+        placing = s;
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("🗣 Hinschieben, wo es hingehört · später antippen = abspielen"), Toast.LENGTH_LONG).show();
+    }
+
+    /** Board point (x, y) on a voice sticker? Then play it (or stop it if it's already playing). */
+    private boolean playVoiceAt(float x, float y) {
+        for (int i = strokes.size() - 1; i >= 0; i--) {
+            Stroke s = strokes.get(i);
+            if (s.image == null || !s.image.startsWith("voice_") || s.n < 4) continue;
+            if (x < s.pts[0] || y < s.pts[1] || x > s.pts[0] + s.pts[2] || y > s.pts[1] + s.pts[3]) continue;
+            String audio = s.image.replace(".png", ".m4a");
+            if (player != null) {
+                player.release();
+                player = null;
+                if (audio.equals(playing)) { playing = null; Toast.makeText(this, "■", Toast.LENGTH_SHORT).show(); return true; }
+            }
+            try {
+                player = new android.media.MediaPlayer();
+                player.setDataSource(new File(pictureDir(), audio).getPath());
+                player.setOnCompletionListener(mp -> { mp.release(); if (player == mp) { player = null; playing = null; } });
+                player.prepare();
+                player.start();
+                playing = audio;
+                Toast.makeText(this, L.t("▶ Sprachnotiz – nochmal tippen = stopp"), Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                player = null;
+                Toast.makeText(this, L.t("Sprachnotiz nicht gefunden"), Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        }
+        return false;
     }
 
     private void stickEmoji(String em) {
@@ -1727,6 +1864,11 @@ public class BoardActivity extends Activity {
                 }
                 invalidate();
             } else if ((a == MotionEvent.ACTION_UP) && current != null) {
+                if (!current.eraser && current.n <= 12 && current.n >= 3 && playVoiceAt(current.pts[0], current.pts[1])) {
+                    current = null;                         // a tap on a 🗣 voice sticker plays it, no dot
+                    invalidate();
+                    return true;
+                }
                 if (snap && !current.eraser) beautify(current);
                 boolean wasInk = !current.eraser;
                 strokes.add(current);
