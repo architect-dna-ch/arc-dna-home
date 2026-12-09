@@ -190,6 +190,9 @@ public class BoardActivity extends Activity {
         paperChip.setOnLongClickListener(v -> { paperCalibrate(); return true; });
         chips.addView(paperChip);
         chips.addView(chip(L.t("☰ EBENEN"), v -> layersToggle()));
+        TextView cleanChip = chip(L.t("✍ SAUBER"), v -> cleanToggle());
+        cleanChip.setOnLongClickListener(v -> { cleanLanguage(); return true; });
+        chips.addView(cleanChip);
         buddyChip = chip(buddyLabel(), v -> {
             if (mischief.foxHere()) {
                 mischief.callPolice();             // the fox is about: the robo police comes
@@ -650,6 +653,204 @@ public class BoardActivity extends Activity {
     /* ---------- ☰ EBENEN: every cloud as a layer on the side, like Photoshop – tick, then arrange or select ---------- */
 
     private android.widget.ScrollView layersPanel;
+
+    /* ---------- ✍ SAUBER: your handwriting read on the tablet and shown as tidy text on ruled paper, side by side ---------- */
+
+    private android.widget.LinearLayout cleanPanel;
+    private TextView cleanText, cleanState;
+    private com.google.mlkit.vision.digitalink.DigitalInkRecognizer inkReader;
+    private String inkLang;
+    private final Runnable cleanRefresh = this::cleanRead;
+    private static final String[][] INK_LANGS = {{"de-CH", "Deutsch"}, {"en-US", "English"}, {"fr-FR", "Français"}};
+
+    private void cleanToggle() {
+        FrameLayout root = (FrameLayout) board.getParent();
+        if (cleanPanel != null) { root.removeView(cleanPanel); cleanPanel = null; board.removeCallbacks(cleanRefresh); return; }
+        if (layersPanel != null) layersToggle();
+        cleanPanel = new LinearLayout(this);
+        cleanPanel.setOrientation(LinearLayout.VERTICAL);
+        cleanPanel.setPadding(dp(18), dp(12), dp(18), dp(12));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        cleanState = mono(10, ink3);
+        bar.addView(cleanState, new LinearLayout.LayoutParams(0, -2, 1f));
+        bar.addView(chip("↻", v -> cleanRead()));
+        bar.addView(chip(L.t("⧉ KOPIE"), v -> {
+            android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+            if (cm != null && cleanText != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("ARC", cleanText.getText()));
+            Toast.makeText(this, L.t("Text kopiert"), Toast.LENGTH_SHORT).show();
+        }));
+        bar.addView(chip("✕", v -> cleanToggle()));
+        cleanPanel.addView(bar);
+        cleanText = new TextView(this) {
+            private final Paint rule = new Paint();
+            @Override protected void onDraw(Canvas c) {          // ruled paper: one line under every text line
+                rule.setColor(0x447FA6CC);
+                rule.setStrokeWidth(Math.max(1, dp(0.8f)));
+                int lh = getLineHeight(), n = Math.max(getLineCount(), getHeight() / Math.max(1, lh));
+                for (int i = 0; i < n; i++) {
+                    float y = getPaddingTop() + (i + 1) * lh - lh * 0.22f;
+                    c.drawLine(0, y, getWidth(), y, rule);
+                }
+                super.onDraw(c);
+            }
+        };
+        cleanText.setTypeface(android.graphics.Typeface.create("casual", android.graphics.Typeface.NORMAL));
+        cleanText.setTextSize(21);
+        cleanText.setTextColor(ink);
+        cleanText.setLineSpacing(dp(10), 1f);
+        cleanText.setTextIsSelectable(true);
+        cleanText.setPadding(dp(4), dp(10), dp(4), dp(40));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(cleanText, new FrameLayout.LayoutParams(-1, -2));
+        cleanPanel.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(0xFFFFFEFA);
+        bgd.setStroke(dp(1), line);
+        bgd.setCornerRadius(dp(14));
+        cleanPanel.setBackground(bgd);
+        cleanPanel.setElevation(dp(8));
+        boolean wide = root.getWidth() > root.getHeight();
+        FrameLayout.LayoutParams lp = wide ? new FrameLayout.LayoutParams(root.getWidth() * 2 / 5, -1, Gravity.END)
+            : new FrameLayout.LayoutParams(-1, root.getHeight() * 2 / 5, Gravity.BOTTOM);
+        if (wide) lp.setMargins(0, dp(150), dp(12), dp(110)); else lp.setMargins(dp(12), 0, dp(12), dp(110));
+        root.addView(cleanPanel, lp);
+        cleanRead();
+    }
+
+    private void cleanLanguage() {
+        String[] names = new String[INK_LANGS.length];
+        for (int i = 0; i < names.length; i++) names[i] = INK_LANGS[i][1];
+        new AlertDialog.Builder(this).setTitle(L.t("Handschrift-Sprache")).setItems(names, (d, w) -> {
+            prefs.edit().putString("inkLang", INK_LANGS[w][0]).apply();
+            if (inkReader != null) { inkReader.close(); inkReader = null; }
+            if (cleanPanel != null) cleanRead();
+        }).show();
+    }
+
+    /** The ink to read: the lasso selection, else everything; in reading order, line by line. */
+    private List<List<Stroke>> inkLines() {
+        List<Stroke> ink = new ArrayList<>();
+        for (Stroke o : sel.isEmpty() ? strokes : sel)
+            if (o.image == null && !o.eraser && o.n >= 3 && (o.colour >>> 24) == 0xFF) ink.add(o);
+        // clouds first (each exercise a paragraph), then lines inside by height, words by x
+        board.cluster();
+        List<float[]> cl = new ArrayList<>(board.clusters);
+        java.util.Collections.sort(cl, (a, b) -> Math.abs(a[1] - b[1]) > dp(40) ? Float.compare(a[1], b[1]) : Float.compare(a[0], b[0]));
+        List<List<Stroke>> lines = new ArrayList<>();
+        java.util.Set<Stroke> used = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        List<List<Stroke>> groups = new ArrayList<>();
+        for (float[] c : cl) {
+            List<Stroke> g = new ArrayList<>();
+            for (Stroke o : ink) {
+                if (used.contains(o)) continue;
+                RectF q = box(o);
+                if (q.centerX() >= c[0] - 1 && q.centerX() <= c[2] + 1 && q.centerY() >= c[1] - 1 && q.centerY() <= c[3] + 1) { g.add(o); used.add(o); }
+            }
+            if (!g.isEmpty()) groups.add(g);
+        }
+        List<Stroke> rest = new ArrayList<>();
+        for (Stroke o : ink) if (!used.contains(o)) rest.add(o);
+        if (!rest.isEmpty()) groups.add(rest);
+        for (List<Stroke> g : groups) {
+            java.util.Collections.sort(g, (a, b) -> Float.compare(box(a).centerY(), box(b).centerY()));
+            List<List<Stroke>> gl = new ArrayList<>();
+            List<RectF> span = new ArrayList<>();
+            for (Stroke o : g) {
+                RectF q = box(o);
+                float h = Math.max(q.height(), dp(6));
+                int hit = -1;
+                for (int i = 0; i < span.size(); i++) {
+                    RectF r = span.get(i);
+                    float ov = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+                    if (q.centerY() >= r.top && q.centerY() <= r.bottom || ov > 0.5f * Math.min(h, r.height())) { hit = i; break; }
+                }
+                if (hit < 0) { gl.add(new ArrayList<>()); span.add(new RectF(q)); hit = gl.size() - 1; }
+                else {                                         // tall letters (g, f, ß) must not stretch the line too far
+                    RectF r = span.get(hit);
+                    if (q.height() < r.height() * 1.6f) r.union(q);
+                }
+                gl.get(hit).add(o);
+            }
+            for (List<Stroke> line : gl) java.util.Collections.sort(line, (a, b) -> Float.compare(box(a).left, box(b).left));
+            lines.addAll(gl);
+            lines.add(null);                                   // paragraph break
+        }
+        return lines;
+    }
+
+    private void cleanRead() {
+        if (cleanPanel == null) return;
+        String lang = prefs.getString("inkLang", "de-CH");
+        cleanState.setText(L.t("✍ LIEST … · lange drücken auf SAUBER = Sprache"));
+        try {
+            if (inkReader == null || !lang.equals(inkLang)) {
+                com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier id =
+                    com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier.fromLanguageTag(lang);
+                if (id == null) id = com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier.fromLanguageTag("de-DE");
+                com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel model =
+                    com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel.builder(id).build();
+                com.google.mlkit.common.model.RemoteModelManager mm = com.google.mlkit.common.model.RemoteModelManager.getInstance();
+                mm.isModelDownloaded(model).addOnSuccessListener(have -> {
+                    if (have) { cleanReader(model, lang); return; }
+                    cleanState.setText(L.t("✍ LÄDT HANDSCHRIFT-MODELL (EINMALIG, ~20 MB) …"));
+                    mm.download(model, new com.google.mlkit.common.model.DownloadConditions.Builder().build())
+                        .addOnSuccessListener(x -> cleanReader(model, lang))
+                        .addOnFailureListener(e -> cleanState.setText(L.t("✍ MODELL-DOWNLOAD GING NICHT – INTERNET?")));
+                });
+                return;
+            }
+            cleanRun();
+        } catch (Exception e) {
+            cleanState.setText("✍ " + e.getMessage());
+        }
+    }
+
+    private void cleanReader(com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel model, String lang) {
+        if (inkReader != null) inkReader.close();
+        inkReader = com.google.mlkit.vision.digitalink.DigitalInkRecognition.getClient(
+            com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions.builder(model).build());
+        inkLang = lang;
+        cleanRun();
+    }
+
+    private void cleanRun() {
+        if (cleanPanel == null || inkReader == null) return;
+        List<List<Stroke>> lines = inkLines();
+        List<com.google.android.gms.tasks.Task<com.google.mlkit.vision.digitalink.RecognitionResult>> tasks = new ArrayList<>();
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            List<Stroke> line = lines.get(i);
+            if (line == null || line.isEmpty()) continue;
+            com.google.mlkit.vision.digitalink.Ink.Builder ib = com.google.mlkit.vision.digitalink.Ink.builder();
+            long t = 0;
+            for (Stroke o : line) {
+                com.google.mlkit.vision.digitalink.Ink.Stroke.Builder sb = com.google.mlkit.vision.digitalink.Ink.Stroke.builder();
+                for (int k = 0; k + 1 < o.n; k += 3) sb.addPoint(com.google.mlkit.vision.digitalink.Ink.Point.create(o.pts[k], o.pts[k + 1], t += 12));
+                ib.addStroke(sb.build());
+                t += 150;
+            }
+            tasks.add(inkReader.recognize(ib.build()));
+            at.add(i);
+        }
+        if (tasks.isEmpty()) { cleanText.setText(""); cleanState.setText(L.t("✍ NOCH NICHTS GESCHRIEBEN")); return; }
+        com.google.android.gms.tasks.Tasks.whenAllComplete(tasks).addOnCompleteListener(all -> {
+            if (cleanPanel == null) return;
+            String[] got = new String[lines.size()];
+            for (int j = 0; j < tasks.size(); j++) {
+                com.google.android.gms.tasks.Task<com.google.mlkit.vision.digitalink.RecognitionResult> tk = tasks.get(j);
+                if (tk.isSuccessful() && tk.getResult() != null && !tk.getResult().getCandidates().isEmpty())
+                    got[at.get(j)] = tk.getResult().getCandidates().get(0).getText();
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lines.size(); i++) {
+                if (lines.get(i) == null) { if (sb.length() > 0 && !sb.toString().endsWith("\n\n")) sb.append('\n'); continue; }
+                if (got[i] != null && !got[i].trim().isEmpty()) sb.append(got[i].trim()).append('\n');
+            }
+            cleanText.setText(sb.toString().trim());
+            cleanState.setText((sel.isEmpty() ? L.t("✍ GANZES BOARD") : L.t("✍ AUSWAHL")) + " · " + inkLang + L.t(" · lange drücken = Sprache"));
+        });
+    }
     private final List<float[]> layerPick = new ArrayList<>();
 
     private void layersToggle() {
@@ -2234,6 +2435,7 @@ public class BoardActivity extends Activity {
                 else if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
                 if (wasInk && !strokes.isEmpty()) sketchArm(strokes.get(strokes.size() - 1));
+                if (wasInk && cleanPanel != null) { board.removeCallbacks(cleanRefresh); board.postDelayed(cleanRefresh, 1500); }
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
                 invalidate();
