@@ -116,6 +116,13 @@ public class PlanActivity extends Activity {
         head.addView(close);
         col.addView(head);
 
+        // ★ the next exams, from ARC Schule (school calendar + own entries)
+        examStrip = text(14, ink, false);
+        examStrip.setPadding(dp(16), dp(12), dp(16), dp(12));
+        examStrip.setLineSpacing(0, 1.15f);
+        examStrip.setOnClickListener(v -> startActivity(new android.content.Intent(this, SchoolActivity.class)));
+        col.addView(examStrip, margins(-1, -2, dp(10)));
+
         // What's on right now: answer it here like the notification.
         nowBox = new LinearLayout(this);
         nowBox.setOrientation(LinearLayout.VERTICAL);
@@ -335,7 +342,35 @@ public class PlanActivity extends Activity {
 
     /* ================= Painting ================= */
 
+    private TextView examStrip;
+
+    private void paintExams() {
+        if (examStrip == null) return;
+        long now = System.currentTimeMillis(), until = now + 21L * 86_400_000L;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0);
+        long today = c.getTimeInMillis();
+        StringBuilder sb = new StringBuilder();
+        boolean close = false;
+        SimpleDateFormat f = new SimpleDateFormat("EE d.M.", Locale.GERMAN);
+        for (SchoolActivity.Ev e : SchoolActivity.load(this)) {
+            if (e.end <= now || e.start >= until || !SchoolActivity.isExam(e)) continue;
+            long days = Math.max(0, Math.round((e.start - today) / 86_400_000.0 - 0.49));
+            if (days <= 3) close = true;
+            sb.append('\n').append(f.format(e.start)).append(e.allDay ? "" : " " + hm(e.start)).append("  ·  ").append(e.title)
+              .append("  ·  ").append(days == 0 ? L.t("HEUTE") : days == 1 ? L.t("morgen") : L.t("in ") + days + L.t(" Tagen"));
+        }
+        if (sb.length() == 0) { examStrip.setVisibility(View.GONE); return; }
+        examStrip.setVisibility(View.VISIBLE);
+        examStrip.setText(L.t("★ PRÜFUNGEN (3 Wochen)") + sb);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setCornerRadius(dp(8));
+        g.setStroke(dp(close ? 2 : 1), close ? rust : ink3);
+        examStrip.setBackground(g);
+    }
+
     private void paint() {
+        paintExams();
         paintFaces();
         paintNow();
         paintTasks();

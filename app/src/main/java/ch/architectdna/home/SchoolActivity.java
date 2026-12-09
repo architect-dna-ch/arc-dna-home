@@ -293,6 +293,10 @@ public class SchoolActivity extends Activity {
         pause.setPadding(0, 0, 0, dp(12));
         pause.setOnClickListener(v -> { LearnGuard.prefs(this).edit().putBoolean("breaks", !LearnGuard.breaksOn(this)).apply(); render(); });
         body.addView(pause);
+        TextView addEx = pill(L.t("+ PRÜFUNG EINTRAGEN"), false);
+        addEx.setOnClickListener(v -> addExam());
+        body.addView(addEx);
+        body.addView(hint(L.t("Eigene Einträge: lange drücken = löschen.")));
         long now = System.currentTimeMillis(), until = now + 90L * 86_400_000L;
         List<Ev> list = new ArrayList<>();
         for (Ev e : events) if (e.end > now && e.start < until && isExam(e)) list.add(e);
@@ -313,6 +317,22 @@ public class SchoolActivity extends Activity {
             t.setText(e.title + "\n");
             t.append(span(new SimpleDateFormat("EEE d.M.", Locale.GERMAN).format(e.start) + (e.allDay ? "" : " · " + hm(e.start)) + where(e)));
             r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            int mi = e.meta.indexOf("manual#");
+            if (mi >= 0) {
+                int idx = Integer.parseInt(e.meta.substring(mi + 7).trim());
+                t.append("  ✎");
+                r.setOnLongClickListener(v -> {
+                    new AlertDialog.Builder(this).setTitle(e.title + L.t(" löschen?"))
+                        .setPositiveButton(L.t("Löschen"), (d2, w2) -> {
+                            org.json.JSONArray a = manualExams(this), keep = new org.json.JSONArray();
+                            for (int k = 0; k < a.length(); k++) if (k != idx) keep.put(a.opt(k));
+                            saveManualExams(this, keep);
+                            examsChanged();
+                        })
+                        .setNegativeButton(L.t("Abbrechen"), null).show();
+                    return true;
+                });
+            }
             c.addView(r);
         }
         body.addView(c);
@@ -755,6 +775,7 @@ public class SchoolActivity extends Activity {
                 events.addAll(parse(new String(o.toByteArray(), StandardCharsets.UTF_8)));
             } catch (Exception ignored) { }
         }
+        events.addAll(manualEvents(ctx));
         Collections.sort(events, (a, b) -> Long.compare(a.start, b.start));
         // the same lesson from two feeds once only
         Set<String> seen = new HashSet<>();
@@ -763,6 +784,80 @@ public class SchoolActivity extends Activity {
             if (!seen.add(e.start + "|" + e.title)) it.remove();
         }
         return events;
+    }
+
+    /** Exams typed in by hand: [{t, d:"yyyy-MM-dd", h:"HH:mm" or ""}]. The first run seeds the known ones. */
+    static org.json.JSONArray manualExams(android.content.Context ctx) {
+        android.content.SharedPreferences p = ctx.getSharedPreferences("school", MODE_PRIVATE);
+        try {
+            if (!p.getBoolean("examSeed1", false)) {
+                org.json.JSONArray a = new org.json.JSONArray(p.getString("manualExams", "[]"));
+                a.put(new org.json.JSONObject().put("t", "FRW Test 3").put("d", "2026-12-14").put("h", ""));
+                a.put(new org.json.JSONObject().put("t", "TU Test 2").put("d", "2026-12-15").put("h", ""));
+                p.edit().putString("manualExams", a.toString()).putBoolean("examSeed1", true).apply();
+            }
+            return new org.json.JSONArray(p.getString("manualExams", "[]"));
+        } catch (Exception e) { return new org.json.JSONArray(); }
+    }
+
+    static void saveManualExams(android.content.Context ctx, org.json.JSONArray a) {
+        ctx.getSharedPreferences("school", MODE_PRIVATE).edit().putString("manualExams", a.toString()).apply();
+    }
+
+    private static List<Ev> manualEvents(android.content.Context ctx) {
+        List<Ev> out = new ArrayList<>();
+        org.json.JSONArray a = manualExams(ctx);
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            try {
+                String h = o.optString("h");
+                Ev e = new Ev();
+                e.title = o.optString("t");
+                e.allDay = h.isEmpty();
+                e.start = new SimpleDateFormat(e.allDay ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm", Locale.ROOT)
+                    .parse(e.allDay ? o.optString("d") : o.optString("d") + " " + h).getTime();
+                e.end = e.start + (e.allDay ? 86_400_000L : 90 * 60_000L);
+                e.meta = "prüfung manual#" + i;
+                out.add(e);
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private void addExam() {
+        EditText name = new EditText(this);
+        name.setHint(L.t("z. B. FRW Test 3"));
+        new AlertDialog.Builder(this).setTitle(L.t("Prüfung eintragen")).setView(name)
+            .setPositiveButton(L.t("Datum wählen"), (d, w) -> {
+                String t = name.getText().toString().trim();
+                if (t.isEmpty()) return;
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                new android.app.DatePickerDialog(this, (v, y, m, day) -> {
+                    String date = String.format(Locale.ROOT, "%04d-%02d-%02d", y, m + 1, day);
+                    new AlertDialog.Builder(this).setTitle(t + " · " + day + "." + (m + 1) + ".")
+                        .setPositiveButton(L.t("Uhrzeit"), (d2, w2) -> new android.app.TimePickerDialog(this,
+                            (tv, hh, mm) -> storeExam(t, date, String.format(Locale.ROOT, "%02d:%02d", hh, mm)), 8, 0, true).show())
+                        .setNegativeButton(L.t("Ohne Zeit"), (d2, w2) -> storeExam(t, date, ""))
+                        .show();
+                }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show();
+            })
+            .setNegativeButton(L.t("Abbrechen"), null).show();
+    }
+
+    private void storeExam(String t, String date, String h) {
+        try {
+            org.json.JSONArray a = manualExams(this);
+            a.put(new org.json.JSONObject().put("t", t).put("d", date).put("h", h));
+            saveManualExams(this, a);
+        } catch (Exception ignored) { }
+        examsChanged();
+    }
+
+    private void examsChanged() {
+        readCache();
+        ExamReceiver.schedule(this);
+        render();
     }
 
     /** Downloads the feeds again (blocking, background thread only). Returns how many worked. */
