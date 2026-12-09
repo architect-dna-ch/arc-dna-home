@@ -133,12 +133,46 @@ final class Updater {
         ui.onUpdateState(L.t("Suche Updates …"), false);
         new Thread(() -> {
             try {
+                JSONObject release = null;
+                deltaUrl = null;
+                // The public mirror first: no token, so updates work even when the pasted token is missing or expired.
+                try {
+                    HttpURLConnection mc = open(MIRROR + "/releases/latest", "application/vnd.github+json", false);
+                    if (mc.getResponseCode() == 200) release = new JSONObject(readAll(mc.getInputStream()));
+                } catch (Exception e) { DiagLog.log("update mirror check: " + e.getMessage()); }
+                if (release != null) {
+                    String tag = release.getString("tag_name");
+                    int n = Integer.parseInt(tag.substring(tag.lastIndexOf('.') + 1));
+                    String mine = "delta-v1.0." + current() + ".bin", du = null;
+                    boolean apk = false;
+                    JSONArray assets = release.getJSONArray("assets");
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.getJSONObject(i);
+                        if (a.getString("name").endsWith(".apk")) apk = true;
+                        if (a.getString("name").equals(mine)) du = a.getString("browser_download_url");
+                    }
+                    if (apk) {
+                        latest = n;
+                        assetId = -1;                                          // -1: the mirror has it
+                        deltaId = du != null ? -1 : 0;
+                        deltaUrl = du;
+                        prefs.edit().putLong("updateChecked", System.currentTimeMillis()).putInt("updateLatest", n)
+                            .putLong("updateAsset", -1).putLong("updateDelta", deltaId).putString("updateDeltaUrl", du)
+                            .putInt("updateDeltaFor", current()).apply();
+                        main.post(() -> {
+                            showState();
+                            if (manual && n <= current()) toast(L.t("ARC-DNA ist aktuell (1.0.") + current() + ").");
+                        });
+                        if (n <= current()) updateSiblings(manual);
+                        return;
+                    }
+                }
                 HttpURLConnection c = open(REPO + "/releases/latest", "application/vnd.github+json", true);
                 int code = c.getResponseCode();
                 if (code == 401) throw new IOException(L.t("Token ungültig oder abgelaufen (401) – neu kopieren"));
                 if (code == 403 || code == 404) throw new IOException(L.t("Token ohne Zugriff (") + code + L.t(") – Resource owner architect-dna-ch und Freigabe prüfen"));
                 if (code != 200) throw new IOException(L.t("GitHub antwortet ") + code);
-                JSONObject release = new JSONObject(readAll(c.getInputStream()));
+                release = new JSONObject(readAll(c.getInputStream()));
                 String tag = release.getString("tag_name");                 // e.g. v1.0.12
                 int n = Integer.parseInt(tag.substring(tag.lastIndexOf('.') + 1));
                 long id = 0, delta = 0;
@@ -254,6 +288,7 @@ final class Updater {
             latest = prefs.getInt("updateLatest", 0);
             assetId = prefs.getLong("updateAsset", 0);
             deltaId = prefs.getInt("updateDeltaFor", -1) == current() ? prefs.getLong("updateDelta", 0) : 0;
+            deltaUrl = deltaId == -1 ? prefs.getString("updateDeltaUrl", null) : null;
         }
         if (latest > current() && assetId != 0) ui.onUpdateState("Update 1.0." + latest + L.t(" → installieren"), true);
         else ui.onUpdateState("ARC-DNA 1.0." + current() + L.t(" · aktuell"), false);
@@ -277,7 +312,8 @@ final class Updater {
                 // First choice: the small patch from the installed version (a few MB instead of the whole APK).
                 // On Wi-Fi the full APK straight from the public mirror is fast and never stalls; the small
                 // patch (private repo, signed redirect) is only worth it on mobile data.
-                java.io.File built = deltaId != 0 && metered() ? fromDelta() : null;
+                // The mirror's patch is plain CDN: always worth it. The private one only on mobile data.
+                java.io.File built = deltaUrl != null || (deltaId > 0 && metered()) ? fromDelta() : null;
                 InputStream source;
                 long length;
                 HttpURLConnection c = null;
@@ -342,6 +378,7 @@ final class Updater {
     }
 
     private long deltaId;
+    private String deltaUrl;                                         // the patch on the public mirror, if there is one
 
     /**
      * The full APK, from the public mirror first (no token, plain CDN — survives mobile data and
@@ -410,7 +447,11 @@ final class Updater {
     private java.io.File fromDelta() {
         java.io.File out = new java.io.File(activity.getCacheDir(), "update.apk");
         try {
-            HttpURLConnection c = download(deltaId);
+            HttpURLConnection c;
+            if (deltaUrl != null) {
+                c = open(deltaUrl, "application/octet-stream", false);
+                if (c.getResponseCode() != 200) throw new IOException("delta " + c.getResponseCode());
+            } else c = download(deltaId);
             long total = c.getContentLengthLong();
             main.post(() -> ui.onUpdateState(L.t("Lädt kleines Update (") + Math.max(1, total / 1_000_000) + " MB) …", false));
             java.io.File patch = new java.io.File(activity.getCacheDir(), "update.delta");

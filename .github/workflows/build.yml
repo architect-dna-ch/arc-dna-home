@@ -58,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p deltas
-          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=20" --jq '[.[] | select(.tag_name | startswith("v"))][:3][].tag_name'); do
+          for tag in $(gh api "repos/${{ github.repository }}/releases?per_page=20" --jq '[.[] | select(.tag_name | startswith("v"))][:8][].tag_name'); do
             mkdir -p "old/$tag"
             gh release download "$tag" -p ARC-DNA-Home.apk -D "old/$tag" -R "${{ github.repository }}" || continue
             python3 tools/apkdelta.py "old/$tag/ARC-DNA-Home.apk" ARC-DNA-Home.apk "deltas/delta-$tag.bin" || rm -f "deltas/delta-$tag.bin"
@@ -95,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "RELEASES_TOKEN not set, mirror skipped"; exit 0; fi
-          gh release create "v1.0.${{ github.run_number }}" ARC-DNA-Home.apk -R architect-dna-ch/arc-releases \
+          gh release create "v1.0.${{ github.run_number }}" ARC-DNA-Home.apk $(ls deltas/*.bin 2>/dev/null) -R architect-dna-ch/arc-releases \
             --title "ARC-DNA Home 1.0.${{ github.run_number }}" \
             --notes "Download ARC-DNA-Home.apk, open it and allow installing." --latest
           gh api "repos/architect-dna-ch/arc-releases/releases?per_page=100" \
