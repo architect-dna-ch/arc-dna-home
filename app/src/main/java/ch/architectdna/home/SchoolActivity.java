@@ -288,6 +288,11 @@ public class SchoolActivity extends Activity {
             return true;
         });
         body.addView(guard);
+        TextView pause = mono(11, ink2);
+        pause.setText(LearnGuard.breaksOn(this) ? L.t("☕ PAUSEN-WECKER · NACH 45 MIN BILDSCHIRM · AN") : L.t("☕ PAUSEN-WECKER · AUS — tippen zum Einschalten"));
+        pause.setPadding(0, 0, 0, dp(12));
+        pause.setOnClickListener(v -> { LearnGuard.prefs(this).edit().putBoolean("breaks", !LearnGuard.breaksOn(this)).apply(); render(); });
+        body.addView(pause);
         long now = System.currentTimeMillis(), until = now + 90L * 86_400_000L;
         List<Ev> list = new ArrayList<>();
         for (Ev e : events) if (e.end > now && e.start < until && isExam(e)) list.add(e);

@@ -89,14 +89,42 @@ final class LearnGuard {
         return 2;
     }
 
+    /* ☕ Pausen-Wecker: 45 min on the screen (learning or not) → "steh auf". 5 min off the screen = a real break. */
+    private static final long BLOCK_MS = 45 * 60_000L, REST_MS = 5 * 60_000L, NAG_MS = 10 * 60_000L;
+    private static long blockStart, lastActive, lastNag;
+
+    static boolean breaksOn(Context c) { return prefs(c).getBoolean("breaks", true); }
+
+    private static void breakTick(long now) {
+        android.os.PowerManager pm = svc.getSystemService(android.os.PowerManager.class);
+        boolean active = pm != null && pm.isInteractive() && kind != 0;
+        if (!active) return;
+        if (blockStart == 0 || now - lastActive > REST_MS) { blockStart = now; lastNag = 0; }   // rested: a fresh block
+        lastActive = now;
+        if (!breaksOn(svc) || now - blockStart < BLOCK_MS || (lastNag != 0 && now - lastNag < NAG_MS)) return;
+        boolean again = lastNag != 0;
+        lastNag = now;
+        int mins = (int) ((now - blockStart) / 60_000);
+        android.app.NotificationManager nm = svc.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("arc_pause", "Pausen-Wecker", android.app.NotificationManager.IMPORTANCE_HIGH));
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(svc, "arc_pause") : new android.app.Notification.Builder(svc);
+        b.setSmallIcon(R.drawable.ic_line_shukr)
+            .setContentTitle(again ? L.t("☕ Immer noch dran – jetzt wirklich Pause") : L.t("☕ ") + mins + L.t(" Min um – Pause!"))
+            .setContentText(L.t("Aufstehen, Wasser trinken, raus oder ans Fenster. 10 Min weg vom Bildschirm."))
+            .setAutoCancel(true);
+        try { nm.notify(7411, b.build()); } catch (Exception ignored) { }
+    }
+
     private static final Runnable tick = new Runnable() {
         @Override public void run() {
             if (svc == null) return;
             long now = SystemClock.elapsedRealtime();
+            breakTick(now);
             if (kind == 1 && learnSince > 0 && now - learnSince > 60_000) { distractSince = 0; snoozed = false; }   // a real minute of learning resets
             if (!on(svc) || !inHours(svc) || kind != 2 || distractSince == 0 || now < snoozeUntil) {
                 hide();
-                if (on(svc)) main.postDelayed(this, 15_000);
+                if (on(svc) || breaksOn(svc)) main.postDelayed(this, 15_000);
                 return;
             }
             long over = now - distractSince - limitMin(svc) * 60_000L;
