@@ -359,6 +359,29 @@ final class AdbUsb implements Closeable {
         s.close();
     }
 
+    /** `adb push` of a big file, streamed in 64 KB pieces (an APK doesn't have to fit in memory twice). */
+    void push(java.io.File file, String remotePath, int mode) throws IOException {
+        Stream s = open("sync:");
+        if (s == null) throw new IOException("sync refused");
+        byte[] pm = (remotePath + "," + mode).getBytes(StandardCharsets.UTF_8);
+        s.write(syncHead("SEND", pm.length));
+        s.write(pm);
+        byte[] buf = new byte[65536];
+        try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+            for (int n; (n = in.read(buf)) > 0; ) {
+                s.write(syncHead("DATA", n));
+                s.write(buf, 0, n);
+            }
+        }
+        s.write(syncHead("DONE", (int) (System.currentTimeMillis() / 1000)));
+        byte[] r = new byte[8];
+        s.readFully(r);
+        String id = new String(r, 0, 4, StandardCharsets.US_ASCII);
+        if (!"OKAY".equals(id)) { s.close(); throw new IOException("push failed"); }
+        try { s.write(syncHead("QUIT", 0)); } catch (IOException ignored) { }
+        s.close();
+    }
+
     private static byte[] syncHead(String id, int n) {
         ByteBuffer b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
         b.put(id.getBytes(StandardCharsets.US_ASCII)).putInt(n);

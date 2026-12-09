@@ -117,6 +117,17 @@ public class PhoneLinkActivity extends Activity implements SurfaceHolder.Callbac
         bar.addView(chip("⚙", v -> settings()));
         bar.addView(chip("◀", v -> backKey()));
         bar.addView(chip(prefs.getBoolean("black", true) ? "◐" : "◑", v -> toggleBlack((TextView) v)));
+        TextView cover = chip(prefs.getBoolean("cover", false) ? "▀ AN" : "▀", null);
+        cover.setOnClickListener(v -> coverToggle(cover));
+        cover.setOnLongClickListener(v -> {
+            String[] opts = {"½", "⅔", "¾"};
+            float[] fr = {0.5f, 0.67f, 0.75f};
+            new android.app.AlertDialog.Builder(this).setTitle(L.t("Wie viel oben schwarz?"))
+                .setItems(opts, (dl, w) -> { prefs.edit().putFloat("coverFrac", fr[w]).putBoolean("cover", false).apply(); coverToggle(cover); })
+                .show();
+            return true;
+        });
+        bar.addView(cover);
         bar.addView(chip("✕", v -> finish()));
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         root.addView(bar, bl);
@@ -157,6 +168,50 @@ public class PhoneLinkActivity extends Activity implements SurfaceHolder.Callbac
             }
         }
     };
+
+    /* ---------------- ▀ the phone's broken upper part: black, and touches there are swallowed ---------------- */
+
+    private void coverToggle(TextView chipV) {
+        AdbUsb a = adb;
+        if (a == null) { android.widget.Toast.makeText(this, L.t("Erst das Handy per Kabel verbinden"), android.widget.Toast.LENGTH_LONG).show(); return; }
+        boolean on = !prefs.getBoolean("cover", false);
+        float frac = prefs.getFloat("coverFrac", 0.67f);
+        chipV.setText("▀ …");
+        new Thread(() -> {
+            String msg;
+            try {
+                String pkg = getPackageName();
+                if (on) {
+                    android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
+                    @SuppressWarnings("deprecation") long mine = android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                    String v = a.shell("dumpsys package " + pkg + " | grep -m1 versionCode");
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("versionCode=(\\d+)").matcher(v);
+                    long theirs = m.find() ? Long.parseLong(m.group(1)) : -1;
+                    if (theirs < mine) {                                     // ARC onto the phone first (it brings the cover)
+                        main.post(() -> say(L.t("Bringe ARC aufs Handy … (einmalig, ~1 Min)")));
+                        a.push(new java.io.File(getApplicationInfo().sourceDir), "/data/local/tmp/arc.apk", 0100644);
+                        String r = a.shell("pm install -r /data/local/tmp/arc.apk; rm -f /data/local/tmp/arc.apk");
+                        main.post(() -> say(null));
+                        if (!r.contains("Success")) throw new java.io.IOException(r.trim());
+                    }
+                    a.shell("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow; pm grant " + pkg + " android.permission.POST_NOTIFICATIONS 2>/dev/null");
+                    a.shell("am start-foreground-service -n " + pkg + "/.ScreenCoverService --ef frac " + frac);
+                    msg = L.t("📵 Oben ist jetzt aus – Kabel darf ab. Am Handy: Benachrichtigung tippen = wieder ganz an.");
+                } else {
+                    a.shell("am start-foreground-service -n " + pkg + "/.ScreenCoverService --ez off true");
+                    msg = L.t("Handy-Bildschirm wieder ganz an");
+                }
+                prefs.edit().putBoolean("cover", on).apply();
+            } catch (Exception e) {
+                msg = L.t("Ging nicht: ") + e.getMessage();
+            }
+            final String m2 = msg;
+            main.post(() -> {
+                chipV.setText(prefs.getBoolean("cover", false) ? "▀ AN" : "▀");
+                android.widget.Toast.makeText(this, m2, android.widget.Toast.LENGTH_LONG).show();
+            });
+        }, "phone-cover").start();
+    }
 
     /* ---------------- connect → unlock → mirror ---------------- */
 

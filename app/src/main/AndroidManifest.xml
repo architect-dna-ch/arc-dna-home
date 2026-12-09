@@ -28,6 +28,7 @@
     <!-- Head / eye scrolling in other apps runs as a camera foreground service with a notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- VOID FREQ keeps playing in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Music card: the audio visualizer reads the phone's output mix (Android files this under
@@ -478,6 +479,15 @@
             android:name=".FlowService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 📵 black cover over the broken top of a phone screen, started over USB from the tablet -->
+        <service
+            android:name=".ScreenCoverService"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Covers a damaged part of the screen" />
+        </service>
 
         <!-- ARC Cleaner: reclaims storage from interrupted updates (staged APK sessions, cache). -->
         <activity
