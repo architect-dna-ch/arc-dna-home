@@ -444,16 +444,22 @@ public class BoardActivity extends Activity {
         head = new HeadTracker(this, new HeadTracker.Listener() {
             @Override public void onTilt(float degrees) { }
             @Override public void onGaze(float vertical) { }
-            @Override public void onLost() { headVx = headVy = 0; }
+            @Override public void onLost() { headVx = headVy = 0; headZoom = 0; }
             @Override public void onError(String message) {
                 Toast.makeText(BoardActivity.this, message, Toast.LENGTH_SHORT).show();
                 headStop();
             }
             @Override public void onPose(float pitch, float yaw) { headPose(pitch, yaw); }
+            @Override public void onEyes(float wide, float closed) { headEyes(wide, closed); }
         });
+        head.setEyes(true);
+        eyeW0 = Float.NaN;
+        eyeCalib = 0;
+        headZoom = 0;
+        shutSince = 0;
         head.start(HeadTracker.Mode.NOD);
         headChip.setText(L.t("🙂 KOPF · AN"));
-        Toast.makeText(this, L.t("Kurz gerade schauen … dann Kopf neigen oder drehen zum Bewegen. Lange drücken = links/rechts tauschen."), Toast.LENGTH_LONG).show();
+        Toast.makeText(this, L.t("Kurz gerade schauen … Kopf neigen/drehen = bewegen · Augen weit auf = näher · Augen zu = weiter weg"), Toast.LENGTH_LONG).show();
         headLast = SystemClock.uptimeMillis();
         board.postOnAnimation(headTick);
     }
@@ -462,6 +468,7 @@ public class BoardActivity extends Activity {
         if (head != null) head.stop();
         head = null;
         headVx = headVy = 0;
+        headZoom = 0;
         board.removeCallbacks(headTick);
         if (headChip != null) headChip.setText(L.t("🙂 KOPF"));
     }
@@ -486,6 +493,28 @@ public class BoardActivity extends Activity {
         }
     }
 
+    /* 👀 eyes: wide open = zoom in, shut (longer than a blink) = zoom out */
+    private float eyeW0 = Float.NaN, headZoom;
+    private int eyeCalib;
+    private long shutSince;
+
+    private void headEyes(float wide, float closed) {
+        if (eyeCalib < 10) {                                         // your normal eyes = neutral
+            if (closed < 0.4f) { eyeW0 = Float.isNaN(eyeW0) ? wide : eyeW0 + (wide - eyeW0) * 0.3f; eyeCalib++; }
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (closed > 0.55f) {
+            if (shutSince == 0) shutSince = now;
+            headZoom = now - shutSince > 450 ? -0.9f : 0;           // a normal blink is ~150 ms: ignored
+            return;
+        }
+        shutSince = 0;
+        float extra = wide - eyeW0;
+        headZoom = extra > 0.22f ? Math.min(1f, (extra - 0.22f) / 0.25f + 0.35f) * 0.9f : 0;
+        if (extra < 0.1f) eyeW0 += (wide - eyeW0) * 0.01f;          // neutral drifts slowly with you
+    }
+
     private static float speed(float deg, float max) {
         float a = Math.abs(deg) - 7;                                 // dead zone ±7°
         if (a <= 0) return 0;
@@ -499,9 +528,16 @@ public class BoardActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             float dt = Math.min(0.05f, (now - headLast) / 1000f);
             headLast = now;
-            if ((headVx != 0 || headVy != 0) && board.current == null && !board.panning && placing == null) {
+            if ((headVx != 0 || headVy != 0 || headZoom != 0) && board.current == null && !board.panning && placing == null) {
                 board.tx += headVx * dt;
                 board.ty += headVy * dt;
+                if (headZoom != 0) {                                 // around the screen centre
+                    float z = Math.max(0.2f, Math.min(6f, board.zoom * (float) Math.exp(headZoom * dt))), f = z / board.zoom;
+                    float cx = board.getWidth() / 2f, cy = board.getHeight() / 2f;
+                    board.tx = cx - (cx - board.tx) * f;
+                    board.ty = cy - (cy - board.ty) * f;
+                    board.zoom = z;
+                }
                 board.update();
             }
             board.postOnAnimation(this);

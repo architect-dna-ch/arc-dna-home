@@ -68,6 +68,10 @@ final class HeadTracker implements LifecycleOwner {
         /** NOD: the whole head pose (pitch up / down, yaw left / right in degrees). Main thread. */
         default void onPose(float pitch, float yaw) {
         }
+
+        /** NOD with eyes on: how wide (0..1) and how closed (0..1) both eyes are. Main thread. */
+        default void onEyes(float wide, float closed) {
+        }
     }
 
     /** What the tracker sees and computes, for the debug corner. Points are 0..1 of the frame. */
@@ -107,6 +111,11 @@ final class HeadTracker implements LifecycleOwner {
     private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor();
     private FaceDetector detector, contourDetector, accurate;
     private FaceLandmarker landmarker;
+    private volatile boolean eyes;
+    private int eyeFrame;
+
+    /** NOD mode: also read the eyes (wide open / shut) with MediaPipe, every second frame. */
+    void setEyes(boolean on) { eyes = on; }
     private ProcessCameraProvider provider;
     private volatile boolean running;
     private volatile Mode mode = Mode.NOD;
@@ -128,7 +137,7 @@ final class HeadTracker implements LifecycleOwner {
         if (running) stop();
         mode = m;
         try {
-            if (m == Mode.GAZE && landmarker == null) landmarker = createLandmarker();
+            if ((m == Mode.GAZE || eyes) && landmarker == null) landmarker = createLandmarker();
             if (m == Mode.NOD && detector == null) {
                 detector = FaceDetection.getClient(new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -265,6 +274,11 @@ final class HeadTracker implements LifecycleOwner {
         }
 
         if (detector == null) return;
+        if (eyes && landmarker != null && (eyeFrame++ & 1) == 0) {
+            long ts = Math.max(SystemClock.uptimeMillis(), lastTimestamp + 1);
+            lastTimestamp = ts;
+            try { landmarker.detectAsync(new BitmapImageBuilder(frame).build(), ts); } catch (RuntimeException ignored) { }
+        }
         try {
             List<Face> faces = Tasks.await(detector.process(InputImage.fromBitmap(frame, 0)));
             if (faces.isEmpty()) {
@@ -376,8 +390,22 @@ final class HeadTracker implements LifecycleOwner {
         if (!running) return;
         Optional<List<List<Category>>> shapes = result.faceBlendshapes();
         if (!shapes.isPresent() || shapes.get().isEmpty()) {
+            if (mode == Mode.NOD) return;                // ML Kit decides about "no face" here
             main.post(() -> {
                 if (running) listener.onLost();
+            });
+            return;
+        }
+        if (mode == Mode.NOD) {
+            float wide = 0, shut = 0;
+            for (Category c : shapes.get().get(0)) {
+                String name = c.categoryName();
+                if (name.startsWith("eyeWide")) wide += c.score();
+                else if (name.startsWith("eyeBlink")) shut += c.score();
+            }
+            final float w = wide / 2f, b = shut / 2f;
+            main.post(() -> {
+                if (running) listener.onEyes(w, b);
             });
             return;
         }
