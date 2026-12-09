@@ -184,6 +184,7 @@ public class BoardActivity extends Activity {
             board.invalidate();
         });
         chips.addView(cloudChip);
+        chips.addView(chip(L.t("☰ EBENEN"), v -> layersToggle()));
         buddyChip = chip(buddyLabel(), v -> {
             if (mischief.foxHere()) {
                 mischief.callPolice();             // the fox is about: the robo police comes
@@ -629,6 +630,107 @@ public class BoardActivity extends Activity {
         lp.setMargins(0, dp(150), dp(30), dp(110));
         root.addView(stickerPanel, lp);
         Toast.makeText(this, L.t("Tippen = aufkleben · ziehen = schieben · zwei Finger: grösser + drehen"), Toast.LENGTH_LONG).show();
+    }
+
+    /* ---------- ☰ EBENEN: every cloud as a layer on the side, like Photoshop – tick, then arrange or select ---------- */
+
+    private android.widget.ScrollView layersPanel;
+    private final List<float[]> layerPick = new ArrayList<>();
+
+    private void layersToggle() {
+        FrameLayout root = (FrameLayout) board.getParent();
+        if (layersPanel != null) { root.removeView(layersPanel); layersPanel = null; return; }
+        if (stickerPanel != null) stickerToggle();
+        board.cluster();
+        layerPick.clear();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(8), dp(8), dp(8), dp(8));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER);
+        TextView all = chip(L.t("☑ ALLE"), null), arrange = chip(L.t("▦ ORDNEN"), null), pick = chip(L.t("⬚ WÄHLEN"), null);
+        bar.addView(all);
+        bar.addView(arrange);
+        bar.addView(pick);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.addView(bar);
+        col.addView(hs);
+        List<android.widget.CheckBox> boxes = new ArrayList<>();
+        List<float[]> list = new ArrayList<>(board.clusters);
+        if (list.isEmpty()) { TextView t = new TextView(this); t.setText(L.t("Noch keine Wolken – schreib etwas")); t.setPadding(dp(8), dp(16), dp(8), 0); col.addView(t); }
+        int[] tints = {0xFF3C8DFF, 0xFFA77BFF, 0xFF2BBF6A, 0xFFF29A1F, rust};
+        for (int i = 0; i < list.size(); i++) {
+            float[] c = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setOnCheckedChangeListener((b, on) -> { if (on) { if (!layerPick.contains(c)) layerPick.add(c); } else layerPick.remove(c); });
+            boxes.add(cb);
+            row.addView(cb);
+            android.widget.ImageView thumb = new android.widget.ImageView(this);
+            thumb.setImageBitmap(layerThumb(c, dp(96), dp(64)));
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(0xFFFFFFFF);
+            tb.setStroke(dp(2), tints[i % tints.length]);
+            tb.setCornerRadius(dp(6));
+            thumb.setBackground(tb);
+            thumb.setPadding(dp(2), dp(2), dp(2), dp(2));
+            row.addView(thumb, new LinearLayout.LayoutParams(dp(100), dp(68)));
+            TextView name = new TextView(this);
+            name.setText(L.t("Task ") + (i + 1));
+            name.setTextColor(ink);
+            name.setPadding(dp(8), 0, 0, 0);
+            row.addView(name);
+            row.setOnClickListener(v -> {                       // tap = fly there
+                float cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2;
+                flyTo(board.getWidth() * 0.4f - cx * board.zoom, board.getHeight() / 2f - cy * board.zoom);
+            });
+            col.addView(row);
+        }
+        all.setOnClickListener(v -> { boolean on = layerPick.size() < list.size(); for (android.widget.CheckBox b : boxes) b.setChecked(on); });
+        arrange.setOnClickListener(v -> {
+            if (layerPick.size() < 2) { Toast.makeText(this, L.t("Mindestens zwei Ebenen ankreuzen"), Toast.LENGTH_SHORT).show(); return; }
+            List<float[]> go = new ArrayList<>(layerPick);
+            layersToggle();
+            arrangeClusters(go);
+        });
+        pick.setOnClickListener(v -> {                          // the ticked clouds become a lasso selection: copy, colour, delete …
+            if (layerPick.isEmpty()) return;
+            sel.clear();
+            for (Stroke o : strokes) {
+                if (o.eraser) continue;
+                RectF q = box(o);
+                for (float[] c : layerPick) if (q.centerX() >= c[0] - 1 && q.centerX() <= c[2] + 1 && q.centerY() >= c[1] - 1 && q.centerY() <= c[3] + 1) { sel.add(o); break; }
+            }
+            layersToggle();
+            board.invalidate();
+            showSelBar();
+        });
+        layersPanel = new android.widget.ScrollView(this);
+        layersPanel.addView(col);
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(card);
+        bgd.setStroke(dp(1), rust);
+        bgd.setCornerRadius(dp(18));
+        layersPanel.setBackground(bgd);
+        layersPanel.setElevation(dp(8));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(300), -1, Gravity.END);
+        lp.setMargins(0, dp(150), dp(30), dp(110));
+        root.addView(layersPanel, lp);
+    }
+
+    private Bitmap layerThumb(float[] c, int w, int h) {
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bm);
+        cv.drawColor(0xFFFFFFFF);
+        float bw = Math.max(1, c[2] - c[0]), bh = Math.max(1, c[3] - c[1]), k = Math.min(w / bw, h / bh);
+        cv.translate((w - bw * k) / 2, (h - bh * k) / 2);
+        cv.scale(k, k);
+        cv.translate(-c[0], -c[1]);
+        cv.clipRect(c[0], c[1], c[2], c[3]);
+        board.drawLayered(cv, strokes);
+        return bm;
     }
 
     /* ---------- 🎙 voice note behind a sticker: record, it lands as 🗣 on the board, tap = play ---------- */
@@ -3218,6 +3320,11 @@ public class BoardActivity extends Activity {
             if (hit) picked.add(c);
         }
         if (picked.size() < 2) { Toast.makeText(this, L.t("Mindestens zwei Wolken einkreisen"), Toast.LENGTH_SHORT).show(); return; }
+        arrangeClusters(picked);
+    }
+
+    private void arrangeClusters(List<float[]> picked) {
+        if (placing != null) finishPlacing();
         // Rows stay rows: clouds side by side stay side by side (a phrase stays a phrase), the gaps get even.
         int n = picked.size();
         picked.sort((p1, p2) -> Float.compare(p1[1], p2[1]));
