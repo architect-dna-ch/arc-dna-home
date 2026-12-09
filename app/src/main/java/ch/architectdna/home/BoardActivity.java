@@ -205,6 +205,7 @@ public class BoardActivity extends Activity {
             return true;
         });
         chips.addView(headChip);
+        chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
@@ -553,6 +554,76 @@ public class BoardActivity extends Activity {
     }
 
     /** The photo goes on the board exactly where the bubble was; then it's yours to move and size. */
+    private float placeAng;
+
+    /* ---------- 😀 STICKER: emojis from a side panel, placed like stickers – drag, pinch to size, twist to tilt ---------- */
+
+    private static final String[] EMOJI = {
+        "⭐", "✅", "❌", "❗", "❓", "💡", "🔥", "💯", "👍", "👎", "💪", "🎯", "📌", "📎", "✏️", "📚", "🧠", "⚠️",
+        "❤️", "🤍", "😀", "😅", "😊", "😢", "😡", "😴", "🤔", "🙏", "🤲", "🕌", "🌙", "☕", "🍎", "🏆", "🥇", "🎉",
+        "✨", "➡️", "⬅️", "⬆️", "⬇️", "↩️", "🔁", "⏰", "📅", "📝", "🗣️", "👀", "🤝", "⚖️", "🏁", "🚀", "🌱", "🧩"};
+    private android.widget.ScrollView stickerPanel;
+
+    private void stickerToggle() {
+        FrameLayout root = (FrameLayout) board.getParent();
+        if (stickerPanel != null) { root.removeView(stickerPanel); stickerPanel = null; return; }
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(3);
+        g.setPadding(dp(6), dp(8), dp(6), dp(8));
+        for (String em : EMOJI) {
+            TextView t = new TextView(this);
+            t.setText(em);
+            t.setTextSize(28);
+            t.setGravity(Gravity.CENTER);
+            t.setOnClickListener(v -> stickEmoji(em));
+            g.addView(t, new android.widget.GridLayout.LayoutParams(new android.view.ViewGroup.LayoutParams(dp(52), dp(52))));
+        }
+        stickerPanel = new android.widget.ScrollView(this);
+        stickerPanel.addView(g);
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(card);
+        bgd.setStroke(dp(1), rust);
+        bgd.setCornerRadius(dp(18));
+        stickerPanel.setBackground(bgd);
+        stickerPanel.setElevation(dp(8));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(176), -1, Gravity.END);
+        lp.setMargins(0, dp(150), dp(30), dp(110));
+        root.addView(stickerPanel, lp);
+        Toast.makeText(this, L.t("Tippen = aufkleben · ziehen = schieben · zwei Finger: grösser + drehen"), Toast.LENGTH_LONG).show();
+    }
+
+    private void stickEmoji(String em) {
+        if (placing != null) finishPlacing();
+        StringBuilder id = new StringBuilder("emo_");
+        for (int i = 0; i < em.length(); ) { int cp = em.codePointAt(i); id.append(Integer.toHexString(cp)).append('_'); i += Character.charCount(cp); }
+        String name = id.append(".png").toString();
+        File f = new File(pictureDir(), name);
+        if (!f.exists()) {
+            Bitmap bm = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bm);
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setTextSize(200);
+            tp.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            c.drawText(em, 128, 128 - (fm.ascent + fm.descent) / 2, tp);
+            try (FileOutputStream out = new FileOutputStream(f)) { bm.compress(Bitmap.CompressFormat.PNG, 100, out); }
+            catch (IOException e) { Toast.makeText(this, L.t("Sticker ließ sich nicht speichern"), Toast.LENGTH_SHORT).show(); return; }
+            pictures.put(name, bm);
+        }
+        float size = dp(72) / board.zoom;
+        float cx = (board.getWidth() * 0.45f - board.tx) / board.zoom, cy = (board.getHeight() * 0.5f - board.ty) / board.zoom;
+        Stroke s = new Stroke();
+        s.image = name;
+        s.width = -1;
+        s.pts = new float[]{cx - size / 2, cy - size / 2, size, size, 0, 0, 1, 1, (float) (Math.random() * 24 - 12)};
+        s.n = 9;
+        strokes.add(s);
+        redo.clear();
+        placing = s;
+        board.rebuild();
+        save();
+    }
+
     private void placeShot(Bitmap pic, float l, float t, float w, float h) {
         String name = Long.toString(System.currentTimeMillis(), 36) + ".jpg";
         new Thread(() -> {
@@ -1229,7 +1300,10 @@ public class BoardActivity extends Activity {
                     android.graphics.Rect src = null;
                     if (s.n >= 8) src = new android.graphics.Rect(Math.round(s.pts[4] * b.getWidth()), Math.round(s.pts[5] * b.getHeight()),
                         Math.round(s.pts[6] * b.getWidth()), Math.round(s.pts[7] * b.getHeight()));
+                    boolean rot = s.n >= 9 && s.pts[8] != 0;
+                    if (rot) { c.save(); c.rotate(s.pts[8], s.pts[0] + s.pts[2] / 2, s.pts[1] + s.pts[3] / 2); }
                     c.drawBitmap(b, src, new android.graphics.RectF(s.pts[0], s.pts[1], s.pts[0] + s.pts[2], s.pts[1] + s.pts[3]), p);
+                    if (rot) c.restore();
                 }
                 return;
             }
@@ -1484,8 +1558,23 @@ public class BoardActivity extends Activity {
             Stroke s = placing;
             if (e.getPointerCount() >= 2) {
                 float dist = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
-                if (a == MotionEvent.ACTION_POINTER_DOWN || placeDist <= 0) placeDist = dist;
+                float ang = (float) Math.toDegrees(Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)));
+                if (a == MotionEvent.ACTION_POINTER_DOWN || placeDist <= 0) { placeDist = dist; placeAng = ang; }
                 else if (a == MotionEvent.ACTION_MOVE) {
+                    float da = ang - placeAng;
+                    if (da > 180) da -= 360;
+                    if (da < -180) da += 360;
+                    placeAng = ang;
+                    if (Math.abs(da) > 0.05f) {                    // twist with two fingers = tilt it like a sticker
+                        if (s.n < 9) {
+                            float[] np = java.util.Arrays.copyOf(s.pts, Math.max(9, s.pts.length));
+                            if (s.n < 8) { np[4] = 0; np[5] = 0; np[6] = 1; np[7] = 1; }
+                            np[8] = 0;
+                            s.pts = np;
+                            s.n = 9;
+                        }
+                        s.pts[8] = (s.pts[8] + da) % 360;
+                    }
                     float f = Math.max(0.2f, Math.min(5f, dist / placeDist));
                     float cx = s.pts[0] + s.pts[2] / 2, cy = s.pts[1] + s.pts[3] / 2;
                     float nw = Math.max(dp(40) / zoom, s.pts[2] * f), nh = nw * s.pts[3] / s.pts[2];
