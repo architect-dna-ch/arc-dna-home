@@ -274,7 +274,7 @@ public class BoardActivity extends Activity {
         lassoChip = chipView(L.t("⬚ LASSO"));
         lassoChip.setOnClickListener(v -> {
             lasso = !lasso;
-            if (lasso) { eraser = false; Toast.makeText(this, L.t("Kreise ein, was du verschieben willst"), Toast.LENGTH_SHORT).show(); }
+            if (lasso) { eraser = false; Toast.makeText(this, L.t("Einkreisen → ziehen = verschieben · Ecke ⤡ = kleiner / grösser"), Toast.LENGTH_SHORT).show(); }
             else clearSel();
             paintTools();
         });
@@ -1724,6 +1724,8 @@ public class BoardActivity extends Activity {
         }
 
         private final float[] lt = new float[2];
+        private boolean resizing;
+        private float anchorX, anchorY, lastSpan;
         private float dragX, dragY, dragDist;
         private Move dragMove;
 
@@ -1737,6 +1739,20 @@ public class BoardActivity extends Activity {
                 panning = false;
                 RectF b = selBounds();
                 if (b != null) b.inset(-dp(14) / zoom, -dp(14) / zoom);
+                RectF sb = selBounds();
+                if (sb != null && Math.hypot(x - (sb.right + dp(8) / zoom), y - (sb.bottom + dp(8) / zoom)) < dp(30) / zoom) {
+                    // ⤡ the corner handle: drag = shrink / grow the selection around its top-left corner
+                    dragMove = new Move();
+                    for (Stroke o : sel) { dragMove.moved.add(o); dragMove.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); dragMove.oldW.add(o.width); }
+                    resizing = true;
+                    selDrag = true;
+                    anchorX = sb.left; anchorY = sb.top;
+                    lastSpan = Math.max(1, (float) Math.hypot(x - anchorX, y - anchorY));
+                    dragDist = 0;
+                    hideSelBar();
+                    rebuild();
+                    return true;
+                }
                 if (b != null && b.contains(x, y)) {
                     dragMove = new Move();
                     for (Stroke o : sel) { dragMove.moved.add(o); dragMove.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
@@ -1757,7 +1773,17 @@ public class BoardActivity extends Activity {
                 return true;
             }
             if (a == MotionEvent.ACTION_MOVE) {
-                if (selDrag) {
+                if (selDrag && resizing) {
+                    float span = Math.max(1, (float) Math.hypot(x - anchorX, y - anchorY));
+                    float f = span / lastSpan;
+                    RectF sb = selBounds();
+                    if (sb != null && (f < 1 ? Math.max(sb.width(), sb.height()) > dp(24) / zoom : true)) {
+                        for (Stroke o : sel) scaleAbout(o, anchorX, anchorY, f);
+                        dragDist += Math.abs(span - lastSpan);
+                    }
+                    lastSpan = span;
+                    invalidate();
+                } else if (selDrag) {
                     float dx = x - dragX, dy = y - dragY;
                     for (Stroke o : sel) offset(o, dx, dy);
                     dragDist += Math.abs(dx) + Math.abs(dy);
@@ -1792,6 +1818,7 @@ public class BoardActivity extends Activity {
 
         private void endDrag() {
             selDrag = false;
+            resizing = false;
             if (dragDist > 0 && dragMove != null) {
                 dragMove.count = strokes.size();
                 pushMove(dragMove);
@@ -1822,6 +1849,14 @@ public class BoardActivity extends Activity {
             if (b != null) {
                 b.inset(-dp(8) / zoom, -dp(8) / zoom);
                 c.drawRoundRect(b, dp(8) / zoom, dp(8) / zoom, p);
+                p.setPathEffect(null);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(b.right, b.bottom, dp(11) / zoom, p);          // ⤡ resize handle
+                p.setColor(0xFFFFFFFF);
+                p.setStrokeWidth(dp(2) / zoom);
+                p.setStyle(Paint.Style.STROKE);
+                float k = dp(4.5f) / zoom;
+                c.drawLine(b.right - k, b.bottom - k, b.right + k, b.bottom + k, p);
             }
             p.setPathEffect(null);
             c.restore();
@@ -2573,6 +2608,7 @@ public class BoardActivity extends Activity {
     private static final class Move {
         final List<Stroke> moved = new ArrayList<>();
         final List<float[]> old = new ArrayList<>();
+        final List<Float> oldW = new ArrayList<>();          // widths, when the move was a resize
         final List<Stroke> deleted = new ArrayList<>(), added = new ArrayList<>();
         final List<Integer> at = new ArrayList<>();
         Stroke loop, arrow;
@@ -2740,6 +2776,7 @@ public class BoardActivity extends Activity {
             float[] o = m.old.get(i);
             Stroke s = m.moved.get(i);
             s.pts = java.util.Arrays.copyOf(o, Math.max(o.length, s.pts.length));
+            if (i < m.oldW.size()) s.width = m.oldW.get(i);
         }
         strokes.removeAll(m.added);
         for (int i = 0; i < m.deleted.size(); i++) {
@@ -2771,6 +2808,19 @@ public class BoardActivity extends Activity {
             if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) in = !in;
         }
         return in;
+    }
+
+    /** Shrink / grow a stroke around (ax, ay): points, line width, picture size. */
+    private static void scaleAbout(Stroke o, float ax, float ay, float f) {
+        if (o.image != null) {
+            o.pts[0] = ax + (o.pts[0] - ax) * f;
+            o.pts[1] = ay + (o.pts[1] - ay) * f;
+            o.pts[2] *= f;
+            o.pts[3] *= f;
+            return;
+        }
+        for (int k = 0; k + 1 < o.n; k += 3) { o.pts[k] = ax + (o.pts[k] - ax) * f; o.pts[k + 1] = ay + (o.pts[k + 1] - ay) * f; }
+        o.width *= f;
     }
 
     private static void offset(Stroke o, float dx, float dy) {
