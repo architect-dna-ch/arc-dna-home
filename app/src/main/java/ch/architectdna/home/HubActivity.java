@@ -140,6 +140,7 @@ public class HubActivity extends Activity {
         section(col, t("Tools", "Werkzeuge"), new Object[][]{
             {"🎓", "ARC Plan", t("School: week, tests, grades", "Schule: Woche, Prüfungen, Noten"), SchoolActivity.class},
             {"🧾", "ARC Beleg", t("Scan receipts, monthly budget", "Belege scannen, Monatsbudget"), BelegActivity.class},
+            {"🏎", "ARC Kart", t("CHF 300 electric go-kart build", "Elektro-Kart für CHF 300 bauen"), KartActivity.class},
             {"⌘", "ARC Code", t("The real code behind every tool", "Der echte Code hinter jedem Werkzeug"), CodeActivity.class},
             {"🍅", "ARC Ketchup", t("Lost in class? Photo of the board", "Im Unterricht verloren? Foto der Tafel"), KetchupActivity.class},
             {"📖", "ARC Wörter", t("Words from your reading that stay", "Wörter aus dem Buch, die bleiben"), WordsActivity.class},
