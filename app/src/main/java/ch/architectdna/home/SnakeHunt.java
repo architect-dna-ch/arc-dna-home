@@ -124,7 +124,7 @@ final class SnakeHunt extends View {
         trail.clear();
         for (int tries = 0; tries < 60; tries++) {
             hx = getWidth() * (0.15f + rnd.nextFloat() * 0.7f);
-            hy = getHeight() * (0.25f + rnd.nextFloat() * 0.5f);
+            hy = top() + (getHeight() - top() - bottom()) * (0.2f + rnd.nextFloat() * 0.6f);
             if (!blocked(hx, hy, 18 * d)) break;
         }
         heading = (float) (rnd.nextDouble() * Math.PI * 2);
@@ -163,8 +163,12 @@ final class SnakeHunt extends View {
         if (cx >= 0 && cy >= 0 && cx < cols && cy < rows) wall[cy * cols + cx] = true;
     }
 
+    /** The playing field stops at the header chips and the pen bar – it never hides under them. */
+    private float top() { return 190 * d; }
+    private float bottom() { return 150 * d; }
+
     private boolean blocked(float x, float y, float margin) {
-        if (x < margin || y < margin || x > getWidth() - margin || y > getHeight() - margin) return true;
+        if (x < margin || y < top() + margin || x > getWidth() - margin || y > getHeight() - bottom() - margin) return true;
         if (wall == null) return false;
         float cell = CELL * d;
         int cx = (int) (x / cell), cy = (int) (y / cell);
@@ -239,7 +243,7 @@ final class SnakeHunt extends View {
     /** Hard: exactly on ink or off the screen. */
     private boolean hit(float x, float y) {
         float m = 10 * d;
-        if (x < m || y < m || x > getWidth() - m || y > getHeight() - m) return true;
+        if (x < m || y < top() + m || x > getWidth() - m || y > getHeight() - bottom() - m) return true;
         if (wall == null) return false;
         float cell = CELL * d;
         int cx = (int) (x / cell), cy = (int) (y / cell);
