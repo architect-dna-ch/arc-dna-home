@@ -214,7 +214,7 @@ public class HubActivity extends Activity {
     private void onUpdateState(String text, boolean available) {
         updateLine.setText(text.toUpperCase(java.util.Locale.ROOT));
         updateLine.setTextColor(available ? ui.rust : ui.ink3);
-        if (available && prefs.getBoolean("autoUpdate", true)) updater.install();
+        if (available) updater.autoInstall();
     }
 
     /** The download helix, same as before, at the top of the hub. */

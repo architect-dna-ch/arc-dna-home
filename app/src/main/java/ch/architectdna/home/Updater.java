@@ -294,6 +294,22 @@ final class Updater {
         else ui.onUpdateState("ARC-DNA 1.0." + current() + L.t(" · aktuell"), false);
     }
 
+    /**
+     * The quiet automatic install, at most once per version every 6 hours, and never while Android's
+     * confirmation for an update is open. (Before, every screen refresh started a new download, which
+     * cancelled the session waiting for your approval → "failed" → refresh → download again, in a loop.)
+     * Returns true if it started; otherwise the update button stays visible for a manual tap.
+     */
+    boolean autoInstall() {
+        if (!prefs.getBoolean("autoUpdate", true) || busy || assetId == 0 || latest <= current()) return false;
+        long now = System.currentTimeMillis();
+        if (prefs.getInt("updatePending", 0) == latest && now - prefs.getLong("updatePendingAt", 0) < 15 * 60_000L) return true;
+        if (prefs.getInt("autoTriedFor", 0) == latest && now - prefs.getLong("autoTriedAt", 0) < 6 * 3_600_000L) return false;
+        prefs.edit().putInt("autoTriedFor", latest).putLong("autoTriedAt", now).apply();
+        install();
+        return true;
+    }
+
     /** Downloads the APK into a PackageInstaller session; Android then asks for confirmation. */
     void install() {
         if (busy || assetId == 0) return;
@@ -529,6 +545,7 @@ final class Updater {
             toast(L.t("Update installiert."));
             relaunch();
         } else {
+            prefs.edit().remove("updatePending").apply();
             String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             toast(L.t("Update abgebrochen") + (msg != null ? ": " + msg : "."));
             showState();

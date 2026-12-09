@@ -3356,10 +3356,10 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
         updateLib.setText(text.toUpperCase(Locale.GERMAN));
         updateLib.setTextColor(available ? rust : ink2);
         updateHome.setText(text);
-        updateHome.setVisibility(available && !prefs.getBoolean("autoUpdate", true) ? View.VISIBLE : View.GONE);   // auto-update installs quietly
-        // Auto-update: when a newer GitHub version is ready, pull & install it in the background —
-        // a small delta patch, silent on Android 12+ once ARC-DNA is the installer of record.
-        if (available && prefs.getBoolean("autoUpdate", true)) updater.install();
+        // Auto-update: when a newer version is ready, install it once in the background (see
+        // Updater.autoInstall); if that is not running, the button stays for a manual tap.
+        boolean auto = available && updater.autoInstall();
+        updateHome.setVisibility(available && !auto ? View.VISIBLE : View.GONE);
     }
 
     /** One-time setup: a read-only GitHub token for this private repository. */
