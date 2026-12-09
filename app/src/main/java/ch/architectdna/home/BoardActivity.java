@@ -287,22 +287,10 @@ public class BoardActivity extends Activity {
         });
         row2.addView(snapChip);
         TextView undo = chipView("↶");
-        undo.setOnClickListener(v -> {
-            if (undoMove()) return;
-            if (strokes.isEmpty()) return;
-            if (placing == strokes.get(strokes.size() - 1)) finishPlacing();
-            redo.add(strokes.remove(strokes.size() - 1));
-            board.rebuild();
-            save();
-        });
+        undo.setOnClickListener(v -> doUndo());
         row2.addView(undo);
         TextView again = chipView("↷");
-        again.setOnClickListener(v -> {
-            if (redo.isEmpty()) return;
-            strokes.add(redo.remove(redo.size() - 1));
-            board.rebuild();
-            save();
-        });
+        again.setOnClickListener(v -> doRedo());
         row2.addView(again);
         TextView clear = chipView(row2 == bar ? L.t("LEEREN") : "✕");
         clear.setOnClickListener(v -> Toast.makeText(this, L.t("Lange drücken = Board leeren"), Toast.LENGTH_SHORT).show());
@@ -1636,9 +1624,48 @@ public class BoardActivity extends Activity {
             return true;
         }
 
+        // ✌ tap with two fingers = undo, three fingers = redo (quick, without moving)
+        private long tapStart;
+        private int tapFingers;
+        private float tapTx, tapTy, tapZoom;
+        private final float[] tapX = new float[3], tapY = new float[3];
+        private boolean tapMoved;
+
+        private void watchTap(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                tapStart = e.getEventTime();
+                tapFingers = 1;
+                tapMoved = false;
+                tapTx = tx; tapTy = ty; tapZoom = zoom;
+                tapX[0] = e.getX(); tapY[0] = e.getY();
+            } else if (a == MotionEvent.ACTION_POINTER_DOWN) {
+                int i = e.getActionIndex();
+                if (tapFingers < 3 && i < 3) { tapX[i] = e.getX(i); tapY[i] = e.getY(i); }
+                tapFingers = Math.max(tapFingers, e.getPointerCount());
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < Math.min(3, e.getPointerCount()); i++)
+                    if (Math.hypot(e.getX(i) - tapX[i], e.getY(i) - tapY[i]) > dp(14)) tapMoved = true;
+            } else if (a == MotionEvent.ACTION_UP) {
+                if (tapFingers >= 2 && !tapMoved && e.getEventTime() - tapStart < 320) {
+                    tx = tapTx; ty = tapTy; zoom = tapZoom;          // the tiny pan from the tap is undone too
+                    update();
+                    if (tapFingers == 2) { doUndo(); toastTap("↶"); } else { doRedo(); toastTap("↷"); }
+                }
+                tapFingers = 0;
+            }
+        }
+
+        private void toastTap(String s) {
+            Toast t = Toast.makeText(BoardActivity.this, s, Toast.LENGTH_SHORT);
+            t.show();
+            postDelayed(t::cancel, 600);
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
+            watchTap(e);
             if (placing != null) return placeTouch(e);
             if (e.getPointerCount() >= 2) {
                 // Two fingers: move and zoom; a line just started is dropped.
@@ -2602,6 +2629,22 @@ public class BoardActivity extends Activity {
         save();
         Toast.makeText(this, enter ? L.t("⏎ Neue Zeile") : L.t("✂ Verschoben"), Toast.LENGTH_SHORT).show();
         return true;
+    }
+
+    private void doUndo() {
+        if (undoMove()) return;
+        if (strokes.isEmpty()) return;
+        if (placing == strokes.get(strokes.size() - 1)) finishPlacing();
+        redo.add(strokes.remove(strokes.size() - 1));
+        board.rebuild();
+        save();
+    }
+
+    private void doRedo() {
+        if (redo.isEmpty()) return;
+        strokes.add(redo.remove(redo.size() - 1));
+        board.rebuild();
+        save();
     }
 
     /** A loop+arrow move, so ↶ can put the words back (and shows the loop and arrow again). */
