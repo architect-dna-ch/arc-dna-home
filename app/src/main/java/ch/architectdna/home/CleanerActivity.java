@@ -85,6 +85,22 @@ public class CleanerActivity extends Activity {
         card.addView(btn, blp);
         col.addView(card);
 
+        // ---- old installer files anywhere on the tablet ----
+        col.addView(sp(14));
+        LinearLayout ac = cardBox();
+        ac.addView(t(L.t("Old APK installer files"), 12, INK3, true));
+        apkNum = t("–", 40, INK, true); apkNum.setPadding(0, dp(6), 0, 0); ac.addView(apkNum);
+        apkSub = t(L.t("Downloads, Bluetooth, everywhere. Installed apps stay installed."), 13, INK2, false); ac.addView(apkSub);
+        apkBtn = new TextView(this);
+        apkBtn.setTextColor(PAPER); apkBtn.setTextSize(15);
+        apkBtn.setTypeface(apkBtn.getTypeface(), android.graphics.Typeface.BOLD);
+        apkBtn.setGravity(Gravity.CENTER); apkBtn.setBackground(pill(RUST)); apkBtn.setPadding(0, dp(13), 0, dp(13));
+        apkBtn.setOnClickListener(v -> apkAction());
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2); alp.topMargin = dp(12);
+        ac.addView(apkBtn, alp);
+        col.addView(ac);
+        scanApks();
+
         // ---- balance dial ----
         col.addView(sp(20));
         col.addView(t("How aggressive?", 12, INK3, true));
@@ -183,6 +199,75 @@ public class CleanerActivity extends Activity {
                 btn.setText(L.t("Clean again")); btn.setEnabled(true); btn.postDelayed(this::rescanArc, 1400);
             });
         }, "arc-clean-run").start();
+    }
+
+    /* ---- old .apk files in shared storage (needs "All files access", which only you can switch on) ---- */
+    private TextView apkNum, apkSub, apkBtn;
+    private final List<File> apks = new ArrayList<>();
+    private long apkBytes;
+
+    private static boolean allFiles() {
+        return Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager();
+    }
+
+    private void scanApks() {
+        if (!allFiles()) {
+            apkNum.setText("?");
+            apkBtn.setText(L.t("Allow file access to find them"));
+            return;
+        }
+        apkBtn.setEnabled(false); apkBtn.setText(L.t("Searching…"));
+        new Thread(() -> {
+            List<File> found = new ArrayList<>();
+            walk(android.os.Environment.getExternalStorageDirectory(), found, 0);
+            long tot = 0; for (File f : found) tot += f.length();
+            final long t = tot;
+            runOnUiThread(() -> {
+                apks.clear(); apks.addAll(found); apkBytes = t;
+                apkNum.setText(Formatter.formatShortFileSize(this, t));
+                apkSub.setText(found.size() + L.t(" installer files · installed apps stay installed"));
+                apkBtn.setEnabled(true);
+                apkBtn.setText(found.isEmpty() ? L.t("No old APKs ✓") : L.t("Delete all ") + found.size());
+            });
+        }, "arc-apk-scan").start();
+    }
+
+    private static void walk(File dir, List<File> out, int depth) {
+        if (dir == null || depth > 6) return;
+        File[] k = dir.listFiles();
+        if (k == null) return;
+        for (File f : k) {
+            String n = f.getName();
+            if (f.isDirectory()) { if (!n.startsWith(".") && !"Android".equals(n)) walk(f, out, depth + 1); }
+            else if (n.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) out.add(f);
+        }
+    }
+
+    private void apkAction() {
+        if (!allFiles()) {
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            return;
+        }
+        if (apks.isEmpty()) { scanApks(); return; }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle(L.t("Delete ") + apks.size() + L.t(" APK files?"))
+            .setMessage(Formatter.formatShortFileSize(this, apkBytes) + L.t(" back. These are only installer copies – every installed app keeps working."))
+            .setPositiveButton(L.t("Delete"), (dl, w) -> {
+                apkBtn.setEnabled(false); apkBtn.setText(L.t("Deleting…"));
+                final List<File> go = new ArrayList<>(apks);
+                new Thread(() -> {
+                    long freed = 0;
+                    for (File f : go) { long n = f.length(); if (f.delete()) freed += n; }
+                    final long fr = freed;
+                    runOnUiThread(() -> {
+                        apkNum.setText(Formatter.formatShortFileSize(this, fr));
+                        apkSub.setText(L.t("freed"));
+                        apkBtn.postDelayed(this::scanApks, 1600);
+                    });
+                }, "arc-apk-del").start();
+            })
+            .setNegativeButton(L.t("Cancel"), null).show();
     }
 
     /* ---- smart per-app analysis ---- */
@@ -284,7 +369,7 @@ public class CleanerActivity extends Activity {
         }
     }
 
-    @Override protected void onResume() { super.onResume(); if (!scanning && !scanned.isEmpty()) { rescanArc(); scanApps(); } }
+    @Override protected void onResume() { super.onResume(); if (apkBtn != null && apks.isEmpty()) scanApks(); if (!scanning && !scanned.isEmpty()) { rescanArc(); scanApps(); } }
 
     /* ---- util ---- */
     private void wipeStale(File dir) { if (dir == null) return; File[] k = dir.listFiles(); if (k == null) return;
