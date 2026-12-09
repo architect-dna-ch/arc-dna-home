@@ -186,6 +186,9 @@ public class BoardActivity extends Activity {
             board.invalidate();
         });
         chips.addView(cloudChip);
+        paperChip = chip(paperLabel(), v -> paperToggle());
+        paperChip.setOnLongClickListener(v -> { paperCalibrate(); return true; });
+        chips.addView(paperChip);
         chips.addView(chip(L.t("☰ EBENEN"), v -> layersToggle()));
         buddyChip = chip(buddyLabel(), v -> {
             if (mischief.foxHere()) {
@@ -544,7 +547,7 @@ public class BoardActivity extends Activity {
             if ((headVx != 0 || headVy != 0 || headZoom != 0) && board.current == null && !board.panning && placing == null) {
                 board.tx += headVx * dt;
                 board.ty += headVy * dt;
-                if (headZoom != 0) {                                 // around the screen centre
+                if (headZoom != 0 && !paperOn()) {                   // around the screen centre
                     float z = Math.max(0.2f, Math.min(6f, board.zoom * (float) Math.exp(headZoom * dt))), f = z / board.zoom;
                     float cx = board.getWidth() / 2f, cy = board.getHeight() / 2f;
                     board.tx = cx - (cx - board.tx) * f;
@@ -1910,15 +1913,27 @@ public class BoardActivity extends Activity {
 
         @Override
         protected void onDraw(Canvas c) {
-            // Dot grid that moves and scales with the board.
-            float cell = dp(32) * zoom;
-            while (cell < dp(16)) cell *= 2;
-            float ox = ((tx % cell) + cell) % cell, oy = ((ty % cell) + cell) % cell;
             p.setXfermode(null);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(line);
-            for (float x = ox; x < getWidth(); x += cell) {
-                for (float y = oy; y < getHeight(); y += cell) c.drawCircle(x, y, dp(1.2f), p);
+            if (paperOn()) {
+                // ▦ squared paper, 5 mm boxes at real size, moving with the board
+                float[] pc = paperCell();
+                float cw = pc[0] * zoom, ch = pc[1] * zoom;
+                float ox = ((tx % cw) + cw) % cw, oy = ((ty % ch) + ch) % ch;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, dp(0.6f)));
+                p.setColor(0x667FA6CC);
+                for (float x = ox; x < getWidth(); x += cw) c.drawLine(x, 0, x, getHeight(), p);
+                for (float y = oy; y < getHeight(); y += ch) c.drawLine(0, y, getWidth(), y, p);
+            } else {
+                // Dot grid that moves and scales with the board.
+                float cell = dp(32) * zoom;
+                while (cell < dp(16)) cell *= 2;
+                float ox = ((tx % cell) + cell) % cell, oy = ((ty % cell) + cell) % cell;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(line);
+                for (float x = ox; x < getWidth(); x += cell) {
+                    for (float y = oy; y < getHeight(); y += cell) c.drawCircle(x, y, dp(1.2f), p);
+                }
             }
             if (pics != null) c.drawBitmap(pics, 0, 0, null);
             if (cache != null) c.drawBitmap(cache, 0, 0, null);
@@ -2144,7 +2159,7 @@ public class BoardActivity extends Activity {
                     lastMy = my;
                     lastDist = dist;
                 } else if (a == MotionEvent.ACTION_MOVE && lastDist > 0) {
-                    float f = Math.max(0.2f, Math.min(6f, zoom * dist / lastDist)) / zoom;
+                    float f = paperOn() ? 1f : Math.max(0.2f, Math.min(6f, zoom * dist / lastDist)) / zoom;   // ▦ 1:1: pan only
                     tx = mx - (lastMx - tx) * f;
                     ty = my - (lastMy - ty) * f;
                     zoom *= f;
@@ -4329,6 +4344,48 @@ public class BoardActivity extends Activity {
 
 
     private TextView cloudChip;
+
+    /* ---------- ▦ 1:1: squared paper, 5 mm boxes at real size, zoom locked ---------- */
+
+    private TextView paperChip;
+
+    private boolean paperOn() { return prefs.getBoolean("paper11", false); }
+
+    private String paperLabel() { return paperOn() ? L.t("▦ 1:1 AN") : L.t("▦ 1:1"); }
+
+    /** One 5 mm box in screen pixels at zoom 1 (from the display's real density, times your calibration). */
+    float[] paperCell() {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        float k = prefs.getFloat("paperScale", 1f);
+        return new float[]{m.xdpi / 25.4f * 5f * k, m.ydpi / 25.4f * 5f * k};
+    }
+
+    private void paperToggle() {
+        boolean on = !paperOn();
+        prefs.edit().putBoolean("paper11", on).apply();
+        if (on && board.zoom != 1f) {                                  // back to real size, around the screen centre
+            float f = 1f / board.zoom, cx = board.getWidth() / 2f, cy = board.getHeight() / 2f;
+            board.tx = cx - (cx - board.tx) * f;
+            board.ty = cy - (cy - board.ty) * f;
+            board.zoom = 1f;
+            board.update();
+        }
+        headZoom = 0;
+        paperChip.setText(paperLabel());
+        board.invalidate();
+        Toast.makeText(this, on ? L.t("Kariert 5 mm in echter Grösse · Zoom gesperrt · lange drücken = mit Lineal abgleichen")
+            : L.t("Zoom wieder frei"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Hold a ruler to the screen: 10 boxes must be 5 cm. Nudge until they are. */
+    private void paperCalibrate() {
+        float k = prefs.getFloat("paperScale", 1f);
+        new AlertDialog.Builder(this).setTitle(L.t("Lineal anlegen: 10 Kästchen = 5 cm"))
+            .setMessage(L.t("Jetzt: ") + Math.round(k * 1000) / 10f + " %")
+            .setNegativeButton(L.t("− kleiner"), (d, w) -> { prefs.edit().putFloat("paperScale", k * 0.99f).apply(); board.invalidate(); paperCalibrate(); })
+            .setPositiveButton(L.t("+ grösser"), (d, w) -> { prefs.edit().putFloat("paperScale", k * 1.01f).apply(); board.invalidate(); paperCalibrate(); })
+            .setNeutralButton(L.t("Fertig"), null).show();
+    }
 
     private String cloudLabel() {
         return prefs.getBoolean("clouds", true) ? L.t("☁ WOLKEN") : L.t("☁ AUS");
