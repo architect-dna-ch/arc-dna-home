@@ -161,7 +161,8 @@ final class LearnGuard {
         private final List<Path> cracks = new ArrayList<>();
         private final Random rnd = new Random();
         private final float d;
-        private final android.graphics.RectF back = new android.graphics.RectF(), later = new android.graphics.RectF();
+        private final android.graphics.RectF back = new android.graphics.RectF(), later = new android.graphics.RectF(),
+            lock = new android.graphics.RectF(), shot = new android.graphics.RectF();
         private boolean touchable;
 
         Shade(Context c) {
@@ -257,6 +258,17 @@ final class LearnGuard {
                     txt.setTextSize(14 * d);
                     c.drawText(L.t("noch 5 Min (einmal)"), cx, later.centerY() + 5 * d, txt);
                 }
+                // lock and screenshot always stay reachable (the shade catches every touch now)
+                txt.setTextSize(15 * d);
+                float sy2 = 40 * d, sw = 130 * d, sh = 44 * d;
+                lock.set(w - sw * 2 - 30 * d, sy2, w - sw - 22 * d, sy2 + sh);
+                shot.set(w - sw - 14 * d, sy2, w - 14 * d, sy2 + sh);
+                p.setColor(0xCC2A2622);
+                c.drawRoundRect(lock, sh / 2, sh / 2, p);
+                c.drawRoundRect(shot, sh / 2, sh / 2, p);
+                txt.setColor(0xFFFFFFFF);
+                c.drawText(L.t("🔒 SPERREN"), lock.centerX(), lock.centerY() + 5 * d, txt);
+                c.drawText(L.t("📸 FOTO"), shot.centerX(), shot.centerY() + 5 * d, txt);
                 if (!touchable) {                                // now it needs an answer
                     touchable = true;
                     try { svc.getSystemService(WindowManager.class).updateViewLayout(this, lp(true)); } catch (Exception ignored) { }
@@ -286,6 +298,8 @@ final class LearnGuard {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             if (!touchable || e.getActionMasked() != MotionEvent.ACTION_UP) return true;
+            if (Build.VERSION.SDK_INT >= 28 && lock.contains(e.getX(), e.getY())) { svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN); return true; }
+            if (Build.VERSION.SDK_INT >= 28 && shot.contains(e.getX(), e.getY())) { svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT); return true; }
             if (back.contains(e.getX(), e.getY())) backToLearning();
             else if (!snoozed && later.contains(e.getX(), e.getY())) { snoozed = true; snooze(); }
             return true;
