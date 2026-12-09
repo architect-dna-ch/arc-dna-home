@@ -99,11 +99,24 @@ final class SnakeHunt extends View {
         RectF r = new RectF(sx[0], sx[1], sx[0], sx[1]);
         for (int i = 0; i + 1 < count * 2; i += 2) r.union(sx[i], sx[i + 1]);
         float gap = (float) Math.hypot(sx[0] - sx[count * 2 - 2], sx[1] - sx[count * 2 - 1]);
-        if (gap > Math.max(r.width(), r.height()) * 0.35f) return;
-        if (inside(sx, count, hx, hy)) {
+        boolean closed = gap <= Math.max(r.width(), r.height()) * 0.35f && inside(sx, count, hx, hy);
+        if (closed || wound(sx, count, hx, hy)) {
             float size = (r.width() + r.height()) / (getWidth() + getHeight());
             catchIt(size < 0.12f ? L.t("Präzise! +2") : L.t("Gefangen! +1"), size < 0.12f ? 2 : 1);
         }
+    }
+
+    /** Did the line go (almost) all the way round the head – a spiral or a sloppy loop counts too? */
+    private static boolean wound(float[] sx, int count, float x, float y) {
+        double sum = 0, prev = Math.atan2(sx[1] - y, sx[0] - x);
+        for (int i = 2; i + 1 < count * 2; i += 2) {
+            double a = Math.atan2(sx[i + 1] - y, sx[i] - x), d = a - prev;
+            if (d > Math.PI) d -= 2 * Math.PI;
+            else if (d < -Math.PI) d += 2 * Math.PI;
+            sum += d;
+            prev = a;
+        }
+        return Math.abs(sum) > Math.PI * 1.7;
     }
 
     private void catchIt(String text, int points) {
