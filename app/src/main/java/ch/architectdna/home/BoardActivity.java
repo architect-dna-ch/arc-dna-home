@@ -1428,6 +1428,7 @@ public class BoardActivity extends Activity {
 
         /** Redraw all finished strokes into the cache (after undo, pan, zoom, load). */
         void rebuild() {
+            cloudsFor = -1;                    // something moved or changed: clouds are worked out again
             if (cacheCanvas == null) return;
             cache.eraseColor(0);
             pics.eraseColor(0);
@@ -2904,6 +2905,7 @@ public class BoardActivity extends Activity {
             selBar.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
             selBar.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
             selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
+            selBar.addView(chip(L.t("▦ ORDNEN"), v -> selArrange()));
             selBar.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
             selBar.addView(chip(L.t("🧠 ABRUF"), v -> { List<Stroke> l = new ArrayList<>(); for (Stroke o : strokes) if (sel.contains(o) && o.image == null) l.add(o); abruf(l); }));
             selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
@@ -3034,6 +3036,120 @@ public class BoardActivity extends Activity {
         aiRunOn("abruf", recall, null);
         aiKv = new String[0];
         Toast.makeText(this, L.t("🧠 Buddy vergleicht mit dem Buch …"), Toast.LENGTH_SHORT).show();
+    }
+
+    /* ---------- ▦ ORDNEN: circle some clouds, they fly together into a tidy grid – with a bit of dust ---------- */
+
+    private void selArrange() {
+        if (placing != null) finishPlacing();
+        board.cluster();
+        RectF sb = selBounds();
+        if (sb == null) return;
+        List<float[]> picked = new ArrayList<>();
+        for (float[] c : board.clusters) {
+            RectF cr = new RectF(c[0], c[1], c[2], c[3]);
+            boolean hit = false;
+            for (Stroke o : sel) if (RectF.intersects(box(o), cr)) { hit = true; break; }
+            if (hit) picked.add(c);
+        }
+        if (picked.size() < 2) { Toast.makeText(this, L.t("Mindestens zwei Wolken einkreisen"), Toast.LENGTH_SHORT).show(); return; }
+        int n = picked.size(), cols = (int) Math.ceil(Math.sqrt(n)), rows = (n + cols - 1) / cols;
+        float gap = dp(84);                                          // more than the cloud gap, so they stay separate clouds
+        float[] colW = new float[cols], rowH = new float[rows];
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            float[] c = picked.get(i);
+            colW[i % cols] = Math.max(colW[i % cols], c[2] - c[0]);
+            rowH[i / cols] = Math.max(rowH[i / cols], c[3] - c[1]);
+            x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]);
+        }
+        Move m = new Move();
+        List<float[]> shift = new ArrayList<>();                     // per moved stroke: dx, dy
+        List<float[]> landing = new ArrayList<>();
+        java.util.Set<Stroke> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int i = 0; i < n; i++) {
+            float[] c = picked.get(i);
+            int col = i % cols, row = i / cols;
+            float tx = x0, ty = y0;
+            for (int k = 0; k < col; k++) tx += colW[k] + gap;
+            for (int k = 0; k < row; k++) ty += rowH[k] + gap;
+            float dx = tx - c[0], dy = ty - c[1];
+            landing.add(new float[]{tx, ty, tx + c[2] - c[0], ty + c[3] - c[1], Math.abs(dx) + Math.abs(dy)});
+            RectF cr = new RectF(c[0] - 1, c[1] - 1, c[2] + 1, c[3] + 1);
+            for (Stroke o : strokes) {
+                if (o.eraser || done.contains(o)) continue;
+                RectF q = box(o);
+                if (!cr.contains(q.centerX(), q.centerY())) continue;
+                done.add(o);
+                m.moved.add(o);
+                m.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length));
+                shift.add(new float[]{dx, dy});
+            }
+        }
+        if (m.moved.isEmpty()) return;
+        m.count = strokes.size();
+        pushMove(m);
+        clearSel();
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
+        a.setDuration(750);
+        a.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+        a.addUpdateListener(v -> {
+            float f = (float) v.getAnimatedValue();
+            for (int i = 0; i < m.moved.size(); i++) {
+                Stroke o = m.moved.get(i);
+                float[] src = m.old.get(i), d = shift.get(i);
+                if (o.image != null) { o.pts[0] = src[0] + d[0] * f; o.pts[1] = src[1] + d[1] * f; }
+                else for (int k = 0; k + 1 < o.n; k += 3) { o.pts[k] = src[k] + d[0] * f; o.pts[k + 1] = src[k + 1] + d[1] * f; }
+            }
+            board.rebuild();
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) {
+                save();
+                dust(landing);
+            }
+        });
+        a.start();
+    }
+
+    /** 💨 💥 ✨ puffs where the clouds landed – the ones that travelled furthest bang the loudest. */
+    private void dust(List<float[]> landing) {
+        FrameLayout root = (FrameLayout) board.getParent();
+        final List<float[]> puffs = new ArrayList<>();               // screen x, y, emoji index, delay, size
+        java.util.Random r = new java.util.Random();
+        for (float[] l : landing) {
+            float far = l[4];
+            if (far < dp(10)) continue;
+            int k = far > dp(400) ? 6 : 4;
+            for (int i = 0; i < k; i++) {
+                float bx = l[0] + r.nextFloat() * (l[2] - l[0]), by = r.nextBoolean() ? l[1] : l[3];
+                if (r.nextInt(3) == 0) { bx = r.nextBoolean() ? l[0] : l[2]; by = l[1] + r.nextFloat() * (l[3] - l[1]); }
+                puffs.add(new float[]{bx * board.zoom + board.tx, by * board.zoom + board.ty, i == 0 && far > dp(300) ? 1 : r.nextInt(3) == 0 ? 2 : 0, r.nextInt(160), dp(22 + r.nextInt(16))});
+            }
+        }
+        if (puffs.isEmpty()) return;
+        final String[] em = {"💨", "💥", "✨"};
+        final long t0 = SystemClock.uptimeMillis();
+        View v = new View(this) {
+            final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                long t = SystemClock.uptimeMillis() - t0;
+                boolean alive = false;
+                for (float[] p : puffs) {
+                    float f = (t - p[3]) / 650f;
+                    if (f < 0) { alive = true; continue; }
+                    if (f > 1) continue;
+                    alive = true;
+                    tp.setTextSize(p[4] * (0.6f + f * 0.9f));
+                    tp.setAlpha((int) (255 * (1 - f)));
+                    float dx = (p[0] % 7 - 3) * f * dp(6), dy = -f * dp(18);
+                    c.drawText(em[(int) p[2]], p[0] + dx - tp.getTextSize() / 2, p[1] + dy, tp);
+                }
+                if (alive) postInvalidateOnAnimation();
+                else post(() -> root.removeView(this));
+            }
+        };
+        root.addView(v, new FrameLayout.LayoutParams(-1, -1));
     }
 
     /** ⬜ A white sheet behind the selected ink, so notes stay readable on a busy photo. No live filters, no battery. */
