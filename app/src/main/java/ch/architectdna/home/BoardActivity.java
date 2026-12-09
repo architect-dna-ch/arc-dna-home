@@ -2365,8 +2365,7 @@ public class BoardActivity extends Activity {
             float by = view.top + (float) it.optDouble("y", 0.5) * view.height();
             try { it.put("bx", bx).put("by", by); } catch (Exception ignored) { }
             if (it.optBoolean("ok")) {
-                checkRight++;
-                writeHand("✓", bx + size * 0.4f, by - size * 0.8f, size * 1.3f, size * 3, AI_GREEN);
+                checkRight++;                    // right answers stay clean – Buddy just counts them
             } else {
                 mistakes.add(it);
                 String fix = it.optString("fix");
@@ -2378,9 +2377,11 @@ public class BoardActivity extends Activity {
             coach.postDelayed(() -> { if (coach != null) coach.hide(); }, 6000);
             return;
         }
-        redo.clear();
-        board.rebuild();
-        save();
+        if (!mistakes.isEmpty()) {
+            redo.clear();
+            board.rebuild();
+            save();
+        }
         if (mistakes.isEmpty()) {
             coach().happy(L.t("Alles richtig!") + " " + checkRight + "/" + checkTotal + " 🎉" + (checkSummary.isEmpty() ? "" : "\n" + checkSummary) + "\n" + L.t("(tippen = fertig)"));
             mistakeAt = Integer.MAX_VALUE;
