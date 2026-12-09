@@ -776,35 +776,51 @@ public class BoardActivity extends Activity {
             for (Stroke o : g) hs.add(box(o).height());
             java.util.Collections.sort(hs);
             float H = Math.max(dp(8), hs.get(Math.min(hs.size() - 1, hs.size() * 2 / 3)));
-            // pass 1: normal letters start or join lines (a line = a band around its centre)
+            // pass 1: normal letters start or join lines (a line = a band: centre, left, right, count, letter height)
             List<List<Stroke>> gl = new ArrayList<>();
-            List<float[]> band = new ArrayList<>();               // centreY, left, right, count
-            List<Stroke> small = new ArrayList<>();
+            List<float[]> band = new ArrayList<>();
+            List<Stroke> small = new ArrayList<>(), tall = new ArrayList<>();
             List<Stroke> big = new ArrayList<>(g);
             java.util.Collections.sort(big, (a, b) -> Float.compare(box(a).centerY(), box(b).centerY()));
             for (Stroke o : big) {
                 RectF q = box(o);
-                if (q.height() < 0.4f * H && q.width() < 1.5f * H) { small.add(o); continue; }   // dots, umlauts, commas
+                if (q.height() < 0.4f * H) { small.add(o); continue; }                                  // dots, umlauts, commas, underlines
+                if (q.height() > 1.6f * H && q.width() < q.height() * 0.8f) { tall.add(o); continue; } // y, g, f, ß reaching down
                 int hit = -1; float best = Float.MAX_VALUE;
                 for (int k = 0; k < band.size(); k++) {
-                    float d = Math.abs(band.get(k)[0] - q.centerY());
-                    if (d < 0.6f * H && d < best) { best = d; hit = k; }
+                    float[] b = band.get(k);
+                    float d = Math.abs(b[0] - q.centerY());
+                    if (d < 0.6f * Math.max(b[4], q.height()) && d < best) { best = d; hit = k; }
                 }
-                if (hit < 0) { gl.add(new ArrayList<>()); band.add(new float[]{q.centerY(), q.left, q.right, 0}); hit = gl.size() - 1; }
+                if (hit < 0) { gl.add(new ArrayList<>()); band.add(new float[]{q.centerY(), q.left, q.right, 0, q.height()}); hit = gl.size() - 1; }
                 float[] b = band.get(hit);
-                if (q.height() < 1.8f * H) b[0] = (b[0] * b[3] + q.centerY()) / (b[3] + 1);           // descenders don't drag the line
+                b[0] = (b[0] * b[3] + q.centerY()) / (b[3] + 1);
+                b[4] = (b[4] * b[3] + q.height()) / (b[3] + 1);
                 b[1] = Math.min(b[1], q.left); b[2] = Math.max(b[2], q.right); b[3]++;
                 gl.get(hit).add(o);
             }
-            // pass 2: small marks go to the nearest line they sit over
+            // pass 2: long down-strokes belong to the line their top sits in
+            for (Stroke o : tall) {
+                RectF q = box(o);
+                int hit = -1; float best = Float.MAX_VALUE;
+                for (int k = 0; k < band.size(); k++) {
+                    float[] b = band.get(k);
+                    if (q.right < b[1] - b[4] * 2 || q.left > b[2] + b[4] * 2) continue;
+                    float d = Math.abs(b[0] - (q.top + b[4] * 0.5f));
+                    if (d < 0.9f * b[4] && d < best) { best = d; hit = k; }
+                }
+                if (hit < 0) { gl.add(new ArrayList<>()); band.add(new float[]{q.centerY(), q.left, q.right, 1, Math.min(q.height(), H)}); hit = gl.size() - 1; }
+                gl.get(hit).add(o);
+            }
+            // pass 3: small marks go to the nearest line they sit over or under
             for (Stroke o : small) {
                 RectF q = box(o);
                 int hit = -1; float best = Float.MAX_VALUE;
                 for (int k = 0; k < band.size(); k++) {
                     float[] b = band.get(k);
-                    if (q.centerX() < b[1] - H || q.centerX() > b[2] + H) continue;
+                    if (q.right < b[1] - b[4] || q.left > b[2] + b[4]) continue;
                     float d = Math.abs(b[0] - q.centerY());
-                    if (d < 1.3f * H && d < best) { best = d; hit = k; }
+                    if (d < 1.4f * b[4] && d < best) { best = d; hit = k; }
                 }
                 if (hit >= 0) gl.get(hit).add(o);
             }
@@ -829,6 +845,23 @@ public class BoardActivity extends Activity {
         return Math.max(dp(8), hs.get(Math.min(hs.size() - 1, hs.size() * 2 / 3)));
     }
 
+    /** Calmer lines: two gentle smoothing passes over x, y and pressure (ends stay put), so shaky letters flow. */
+    private static void smoothPts(float[] p, int n) {
+        int m = n / 3;
+        if (m < 5) return;
+        for (int pass = 0; pass < 3; pass++) {
+            float[] c = java.util.Arrays.copyOf(p, n);
+            for (int i = 1; i < m - 1; i++)
+                for (int d = 0; d < 3; d++)
+                    p[i * 3 + d] = (c[(i - 1) * 3 + d] + 2 * c[i * 3 + d] + c[(i + 1) * 3 + d]) / 4f;
+        }
+        // even pressure: the width wobble is what makes ink look scratchy
+        float avg = 0;
+        for (int i = 0; i < m; i++) avg += p[i * 3 + 2];
+        avg /= m;
+        for (int i = 0; i < m; i++) p[i * 3 + 2] = p[i * 3 + 2] * 0.35f + avg * 0.65f;
+    }
+
     /* ---------- ✒ SCHÖN: your own handwriting, tidied – straight lines, one letter size, even spacing ---------- */
 
     private void selBeautify() {
@@ -839,7 +872,7 @@ public class BoardActivity extends Activity {
         float T = typicalH(ink);                                // one letter size for everything
         float left = Float.MAX_VALUE, top = Float.MAX_VALUE;
         for (Stroke o : ink) { RectF q = box(o); left = Math.min(left, q.left); top = Math.min(top, q.top); }
-        float pitch = T * 2.3f, baseY = top + T * 1.15f;
+        float baseY = top, prevT = 0;
         java.util.IdentityHashMap<Stroke, float[]> target = new java.util.IdentityHashMap<>();
         java.util.IdentityHashMap<Stroke, Float> targetW = new java.util.IdentityHashMap<>();
         for (int li = 0; li < lines.size(); li++) {
@@ -861,7 +894,8 @@ public class BoardActivity extends Activity {
             RectF lb = null;
             for (Stroke o : line) { RectF q = box(o); if (lb == null) lb = new RectF(q); else lb.union(q); }
             float ox = lb.left, oy = (float) (icpt + slope * lb.left);            // left end of the baseline
-            float k = Math.max(0.6f, Math.min(1.7f, T / h));
+            float lt = h > 1.5f * T ? Math.min(h, 1.9f * T) : T;          // headings stay bigger, the rest one size
+            float k = Math.max(0.6f, Math.min(1.7f, lt / h));
             // words: strokes by x, a gap wider than ~half a letter starts a new word
             List<Stroke> byX = new ArrayList<>(line);
             java.util.Collections.sort(byX, (a, b) -> Float.compare(box(a).left, box(b).left));
@@ -873,7 +907,9 @@ public class BoardActivity extends Activity {
                 shift.put(o, extra);
                 right = Math.max(right, q.right);
             }
-            float ny = baseY + li * pitch;
+            baseY += li == 0 ? lt * 1.15f : Math.max(prevT, lt) * 2.1f;
+            prevT = lt;
+            float ny = baseY;
             for (Stroke o : line) {
                 float[] t = java.util.Arrays.copyOf(o.pts, o.pts.length);
                 float sh = shift.get(o);
@@ -883,6 +919,7 @@ public class BoardActivity extends Activity {
                     t[q] = left + (rx + sh) * k;
                     t[q + 1] = ny + ry * k;
                 }
+                smoothPts(t, o.n);
                 target.put(o, t);
                 targetW.put(o, o.width * (0.5f + 0.5f * k));
             }
