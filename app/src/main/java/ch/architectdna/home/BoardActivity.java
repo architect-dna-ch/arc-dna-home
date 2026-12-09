@@ -1873,6 +1873,7 @@ public class BoardActivity extends Activity {
             if (lasso) return lassoTouch(e);
             if (a == MotionEvent.ACTION_DOWN) {
                 removeCallbacks(mathCheck);
+                removeCallbacks(sketchCheck);           // still marking: Buddy waits
                 panning = false;
                 pressX = e.getX();
                 pressY = e.getY();
@@ -1925,6 +1926,7 @@ public class BoardActivity extends Activity {
                 else if (wasInk && moveGesture(strokes.get(strokes.size() - 1))) { /* loop + arrow moved the words */ }
                 else if (wasInk && circleSolve(strokes.get(strokes.size() - 1))) { /* solving the circled equation */ }
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
+                if (wasInk && !strokes.isEmpty()) sketchArm(strokes.get(strokes.size() - 1));
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
                 invalidate();
@@ -2110,6 +2112,7 @@ public class BoardActivity extends Activity {
             "🧮 " + (auto ? L.t("Auto-Resultat: AN") : L.t("Auto-Resultat: AUS")),
             L.t("🧹 KI-Notizen entfernen"),
             "🧑‍🏫 " + (strictCoach ? L.t("Buddy: streng (mit Zeigestock)") : L.t("Buddy: freundlich")),
+            "🖍 " + (prefs.getBoolean("sketch", true) ? L.t("Buddy zeichnet mit: AN") : L.t("Buddy zeichnet mit: AUS")),
         };
         new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
             switch (i) {
@@ -2127,6 +2130,12 @@ public class BoardActivity extends Activity {
                     prefs.edit().putBoolean("coachStrict", !strictCoach).apply();
                     Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
                     break;
+                case 12: {
+                    boolean on = !prefs.getBoolean("sketch", true);
+                    prefs.edit().putBoolean("sketch", on).apply();
+                    Toast.makeText(this, on ? L.t("🖍 Auf dem Buchfoto markieren, kurz warten – Buddy zeichnet mit") : L.t("Buddy zeichnet nicht mehr mit"), Toast.LENGTH_LONG).show();
+                    break;
+                }
                 case 9:
                     prefs.edit().putBoolean("autoResult", !auto).apply();
                     Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
@@ -2956,6 +2965,160 @@ public class BoardActivity extends Activity {
         save();
         showSelBar();
         Toast.makeText(this, L.t("Kopie – jetzt verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    /* ---------- 🖍 Buddy zeichnet mit: mark on a scanned page, pause, and a sketch to trace grows next to it ---------- */
+
+    private final List<Stroke> marks = new ArrayList<>();
+    private final Runnable sketchCheck = this::sketch;
+
+    private Stroke photoUnder(RectF r) {
+        for (int i = strokes.size() - 1; i >= 0; i--) {
+            Stroke s = strokes.get(i);
+            if (isPhoto(s) && RectF.intersects(box(s), r)) return s;
+        }
+        return null;
+    }
+
+    private void sketchArm(Stroke s) {
+        if (!prefs.getBoolean("sketch", true) || s.image != null || s.eraser || s.n < 6) return;
+        if (snake != null && snake.running()) return;
+        if (photoUnder(box(s)) == null) { marks.clear(); return; }
+        marks.add(s);
+        board.removeCallbacks(sketchCheck);
+        board.postDelayed(sketchCheck, 4000);
+    }
+
+    private void sketch() {
+        List<Stroke> mk = new ArrayList<>();
+        for (Stroke m : marks) if (strokes.contains(m)) mk.add(m);
+        marks.clear();
+        if (aiBusy || mk.isEmpty() || lasso || placing != null) return;
+        RectF mb = null;
+        for (Stroke m : mk) { RectF q = box(m); if (mb == null) mb = new RectF(q); else mb.union(q); }
+        final Stroke photo = photoUnder(mb);
+        if (photo == null) return;
+        RectF pb = box(photo), region = new RectF(mb);
+        float grow = pb.height() * 0.12f;
+        region.inset(-grow * 1.5f, -grow);
+        if (!region.intersect(pb)) return;
+        List<Stroke> seen = new ArrayList<>();
+        seen.add(photo);
+        seen.addAll(mk);
+        String img = snapshot(region, seen, 1400f);
+        aiBusy = true;
+        coach().think(L.t("🖍 Moment … ich zeichne mal mit"));
+        final RectF reg = region;
+        new Thread(() -> {
+            try {
+                JSONObject o = aiPost("skizze", img);
+                runOnUiThread(() -> { aiBusy = false; if (coach != null) coach.hide(); drawSketch(o, pb, reg); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { aiBusy = false; if (coach != null) coach.hide(); DiagLog.log("sketch: " + e.getMessage()); });
+            }
+        }, "arc-board-sketch").start();
+    }
+
+    /** Draws the sketch shape by shape, faint so you trace it in your own colour. One ↶ takes it all back. */
+    private void drawSketch(JSONObject o, RectF page, RectF reg) {
+        JSONArray sh = o.optJSONArray("shapes");
+        if (sh == null || sh.length() == 0) return;
+        float lh = letterH();
+        float w = Math.max(lh * 22, page.width() * 0.45f), h = w * 0.7f + lh * 2;
+        float x0 = page.right + lh * 2.5f, y0 = reg.top;
+        RectF area = new RectF(x0, y0, x0 + w, y0 + h);
+        for (int guard = 0; guard < 25; guard++) {               // under earlier sketches, never on top
+            boolean hit = false;
+            for (Stroke s : strokes) if (s != null && !s.eraser && RectF.intersects(box(s), area)) { hit = true; break; }
+            if (!hit) break;
+            area.offset(0, h * 0.5f);
+        }
+        final float ax = area.left, ay = area.top + lh * 1.6f, W = w;
+        final int faint = 0x888B5CF6;
+        final int start = strokes.size();
+        final List<Runnable> steps = new ArrayList<>();
+        String title = o.optString("title");
+        if (!title.isEmpty()) steps.add(() -> writeHand("🖍 " + title, ax, area.top, lh * 1.1f, W, AI_PURPLE));
+        for (int i = 0; i < sh.length(); i++) {
+            JSONObject e = sh.optJSONObject(i);
+            if (e == null) continue;
+            String t = e.optString("t");
+            float x = ax + (float) e.optDouble("x") * W, y = ay + (float) e.optDouble("y") * W;
+            switch (t) {
+                case "text": {
+                    String txt = e.optString("s");
+                    if (!txt.isEmpty()) steps.add(() -> writeHand(txt, x, y - lh * 0.9f, lh * 0.85f, W * 0.45f, AI_PURPLE));
+                    break;
+                }
+                case "emoji": {
+                    String em = e.optString("e");
+                    if (!em.isEmpty()) steps.add(() -> writeHand(em, x, y - lh * 1.2f, lh * 1.3f, lh * 4, AI_PURPLE));
+                    break;
+                }
+                case "box": {
+                    float bw = (float) e.optDouble("w") * W, bh = (float) e.optDouble("h") * W;
+                    steps.add(() -> strokes.add(line(faint, lh, x, y, x + bw, y, x + bw, y + bh, x, y + bh, x, y)));
+                    break;
+                }
+                case "circle": {
+                    float r = (float) e.optDouble("r") * W;
+                    float[] c = new float[50];
+                    for (int k = 0; k < 25; k++) { double a = k * Math.PI * 2 / 24; c[2 * k] = x + (float) Math.cos(a) * r; c[2 * k + 1] = y + (float) Math.sin(a) * r; }
+                    steps.add(() -> strokes.add(line(faint, lh, c)));
+                    break;
+                }
+                case "line":
+                case "arrow": {
+                    float x1 = ax + (float) e.optDouble("x1") * W, y1 = ay + (float) e.optDouble("y1") * W;
+                    float x2 = ax + (float) e.optDouble("x2") * W, y2 = ay + (float) e.optDouble("y2") * W;
+                    steps.add(() -> {
+                        strokes.add(line(faint, lh, x1, y1, x2, y2));
+                        if ("arrow".equals(t)) {
+                            double a = Math.atan2(y2 - y1, x2 - x1), k = lh * 0.6;
+                            strokes.add(line(faint, lh, (float) (x2 - Math.cos(a - 0.5) * k), (float) (y2 - Math.sin(a - 0.5) * k), x2, y2,
+                                (float) (x2 - Math.cos(a + 0.5) * k), (float) (y2 - Math.sin(a + 0.5) * k)));
+                        }
+                    });
+                    break;
+                }
+                default: break;
+            }
+        }
+        if (steps.isEmpty()) return;
+        flyTo(Math.min(board.tx, board.getWidth() - (area.right + lh) * board.zoom), board.ty);   // make sure you see it grow
+        final int[] at = {0};
+        board.post(new Runnable() {
+            @Override public void run() {
+                if (at[0] < steps.size()) {
+                    steps.get(at[0]++).run();
+                    board.rebuild();
+                    board.postDelayed(this, 220);
+                    return;
+                }
+                Move m = new Move();
+                for (int i = start; i < strokes.size(); i++) m.added.add(strokes.get(i));
+                m.count = strokes.size();
+                pushMove(m);
+                save();
+                Toast.makeText(BoardActivity.this, L.t("Nachzeichnen in deiner Farbe ✍ · ↶ = Skizze weg"), Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** A plain polyline stroke from x, y pairs. */
+    private Stroke line(int colour, float lh, float... xy) {
+        Stroke s = new Stroke();
+        s.colour = colour;
+        s.width = Math.max(2f, lh * 0.09f);
+        for (int i = 0; i + 1 < xy.length; i += 2) {
+            if (i > 0) {                                         // fill in points so the pen look stays smooth
+                float px = xy[i - 2], py = xy[i - 1], dx = xy[i] - px, dy = xy[i + 1] - py;
+                int k = (int) Math.max(1, Math.hypot(dx, dy) / (lh * 0.4f));
+                for (int j = 1; j < k; j++) s.add(px + dx * j / k, py + dy * j / k, 1f);
+            }
+            s.add(xy[i], xy[i + 1], 1f);
+        }
+        return s;
     }
 
     /* ---------- 🧠 recall check: book closed, write from memory, Buddy compares with the photographed pages ---------- */
