@@ -2198,7 +2198,13 @@ public class BoardActivity extends Activity {
         view.inset(-lh * 1.2f, -lh * 1.2f);
         boolean check = "pruefen".equals(mode);
         String img = snapshot(view, list, check || "schreiben".equals(mode) ? 2000f : 1400f);
-        final String[] kv = aiKv;          // read now: the caller resets it right after
+        String[] kv0 = aiKv;               // read now: the caller resets it right after
+        if (check) {                       // same Buddy, same yardstick: strict or friendly grading
+            kv0 = java.util.Arrays.copyOf(kv0, kv0.length + 2);
+            kv0[kv0.length - 2] = "strenge";
+            kv0[kv0.length - 1] = prefs.getBoolean("coachStrict", true) ? "streng" : "locker";
+        }
+        final String[] kv = kv0;
         aiBusy = true;
         if (check) coach().think(L.t("Moment, ich schau mir dein Blatt an …"));
         else Toast.makeText(this, L.t("✨ KI liest dein Board …"), Toast.LENGTH_SHORT).show();
@@ -2846,6 +2852,7 @@ public class BoardActivity extends Activity {
             selBar.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
             selBar.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
             selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
+            selBar.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
             selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
                 List<Stroke> l = new ArrayList<>();
                 for (Stroke o : sel) if (!o.eraser) l.add(o);
@@ -2894,6 +2901,38 @@ public class BoardActivity extends Activity {
         save();
         showSelBar();
         Toast.makeText(this, L.t("Kopie – jetzt verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** ⬜ A white sheet behind the selected ink, so notes stay readable on a busy photo. No live filters, no battery. */
+    private void selPaper() {
+        RectF r = null;
+        for (Stroke o : sel) { if (o.eraser) continue; RectF q = box(o); if (r == null) r = new RectF(q); else r.union(q); }
+        if (r == null) return;
+        float pad = letterH() * 0.35f;
+        r.inset(-pad, -pad);
+        String name = "paper.png";
+        if (!new File(pictureDir(), name).exists()) {
+            Bitmap bm = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888);
+            bm.eraseColor(0xF2FFFFFF);
+            try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) { bm.compress(Bitmap.CompressFormat.PNG, 100, out); }
+            catch (IOException e) { Toast.makeText(this, L.t("Papier ließ sich nicht speichern"), Toast.LENGTH_SHORT).show(); return; }
+            pictures.put(name, bm);
+        }
+        Stroke p = new Stroke();
+        p.image = name;
+        p.width = -1;
+        p.pts = new float[]{r.left, r.top, r.width(), r.height()};
+        p.n = 4;
+        int at = strokes.size();                         // above the photo, under all ink (images sit in their own layer)
+        strokes.add(at, p);
+        Move m = new Move();
+        m.added.add(p);
+        m.count = strokes.size();
+        pushMove(m);
+        sel.add(p);                                      // moves together with the words
+        board.rebuild();
+        save();
+        showSelBar();
     }
 
     private void selColour() {
