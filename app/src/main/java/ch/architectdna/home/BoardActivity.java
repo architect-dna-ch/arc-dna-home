@@ -2059,6 +2059,7 @@ public class BoardActivity extends Activity {
         boolean strictCoach = prefs.getBoolean("coachStrict", true);
         String[] items = {
             L.t("✅ Blatt korrigieren (mit Buddy)"),
+            L.t("🧠 Abruf prüfen – Buch zu, aus dem Kopf"),
             L.t("🧮 x lösen – Schritt für Schritt"),
             L.t("✍️ Text-Coach – meinen Text prüfen"),
             L.t("📋 Schreib-Regeln (FR · EN · DE)"),
@@ -2073,19 +2074,20 @@ public class BoardActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
             switch (i) {
                 case 0: aiRun("pruefen"); break;
-                case 1: aiRun("loesen"); break;
-                case 2: textCoach(); break;
-                case 3: WritingRules.show(this, rules -> writeRules(rules)); break;
-                case 4: aiRun("struktur"); break;
-                case 5: aiRun("zusammenfassung"); break;
-                case 6: aiRun("ergaenzen"); break;
-                case 7: aiRun("korrigieren"); break;
-                case 9: aiClear(); break;
-                case 10:
+                case 1: abrufScreen(); break;
+                case 2: aiRun("loesen"); break;
+                case 3: textCoach(); break;
+                case 4: WritingRules.show(this, rules -> writeRules(rules)); break;
+                case 5: aiRun("struktur"); break;
+                case 6: aiRun("zusammenfassung"); break;
+                case 7: aiRun("ergaenzen"); break;
+                case 8: aiRun("korrigieren"); break;
+                case 10: aiClear(); break;
+                case 11:
                     prefs.edit().putBoolean("coachStrict", !strictCoach).apply();
                     Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
                     break;
-                case 8:
+                case 9:
                     prefs.edit().putBoolean("autoResult", !auto).apply();
                     Toast.makeText(this, !auto ? L.t("Auto-Resultat an: Rechnung schreiben, mit = enden – das Resultat erscheint") : L.t("Auto-Resultat aus"), Toast.LENGTH_LONG).show();
                     break;
@@ -2165,7 +2167,10 @@ public class BoardActivity extends Activity {
         c.setRequestMethod("POST");
         c.setRequestProperty("Content-Type", "application/json");
         JSONObject req = new JSONObject().put("mode", mode).put("image", image);
-        for (int i = 0; i + 1 < kv.length; i += 2) req.put(kv[i], kv[i + 1]);
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            if (kv[i].endsWith("[]")) req.put(kv[i].substring(0, kv[i].length() - 2), new JSONArray(kv[i + 1]));
+            else req.put(kv[i], kv[i + 1]);
+        }
         byte[] body = req.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
         int code = c.getResponseCode();
@@ -2297,14 +2302,21 @@ public class BoardActivity extends Activity {
                 float top = y - lh * 0.75f;
                 RectF probe = new RectF(x, top, x + lh * 14, top + lh * 1.4f);
                 for (int guard = 0; guard < 20 && overlaps(probe, taken); guard++) probe.offset(0, lh * 1.3f);
-                RectF r = writeHand("+ " + it.optString("text"), probe.left, probe.top, lh, lh * 14, fix ? AI_RED : AI_PURPLE);
+                boolean wrong = fix || "falsch".equals(it.optString("art"));
+                RectF r = writeHand((wrong && !fix ? "✗ " : "+ ") + it.optString("text"), probe.left, probe.top, lh, lh * 14, wrong ? AI_RED : AI_PURPLE);
                 taken.add(r);
+            }
+            String sum = o.optString("summary");
+            if ("abruf".equals(mode) && !sum.isEmpty()) {
+                float y = box.bottom + lh * 1.2f;
+                for (RectF t : taken) y = Math.max(y, t.bottom + lh * 0.6f);
+                writeHand(sum, box.left, y, lh * 0.9f, Math.max(box.width(), lh * 16), AI_BLUE);
             }
         }
         int added = strokes.size() - before;
         if (added == 0) {
             if ("schreiben".equals(mode)) return;
-            Toast.makeText(this, "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : "loesen".equals(mode) ? L.t("Keine Gleichung erkannt") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "abruf".equals(mode) ? L.t("Alles drin und richtig – sitzt 👍") : "korrigieren".equals(mode) ? L.t("Keine Fehler gefunden 👍") : "loesen".equals(mode) ? L.t("Keine Gleichung erkannt") : L.t("Nichts zu ergänzen"), Toast.LENGTH_SHORT).show();
             return;
         }
         redo.clear();
@@ -2853,6 +2865,7 @@ public class BoardActivity extends Activity {
             selBar.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
             selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
             selBar.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
+            selBar.addView(chip(L.t("🧠 ABRUF"), v -> { List<Stroke> l = new ArrayList<>(); for (Stroke o : strokes) if (sel.contains(o) && o.image == null) l.add(o); abruf(l); }));
             selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
                 List<Stroke> l = new ArrayList<>();
                 for (Stroke o : sel) if (!o.eraser) l.add(o);
@@ -2901,6 +2914,43 @@ public class BoardActivity extends Activity {
         save();
         showSelBar();
         Toast.makeText(this, L.t("Kopie – jetzt verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    /* ---------- 🧠 recall check: book closed, write from memory, Buddy compares with the photographed pages ---------- */
+
+    private static boolean isPhoto(Stroke s) {
+        return s.image != null && !s.image.startsWith("ai_") && !s.image.startsWith("emo_") && !s.image.startsWith("voice_") && !"paper.png".equals(s.image);
+    }
+
+    /** From the KI menu: your handwriting on screen is the recall (scroll away from the page first). */
+    private void abrufScreen() {
+        if (placing != null) finishPlacing();
+        RectF seen = new RectF(-board.tx / board.zoom, -board.ty / board.zoom,
+            (board.getWidth() - board.tx) / board.zoom, (board.getHeight() - board.ty) / board.zoom);
+        List<Stroke> l = new ArrayList<>();
+        for (Stroke s : strokes) if (s.image == null && !s.eraser && RectF.intersects(box(s), seen)) l.add(s);
+        abruf(l);
+    }
+
+    private void abruf(List<Stroke> recall) {
+        if (aiBusy) return;
+        RectF rb = contentBox(recall);
+        if (rb == null) { Toast.makeText(this, L.t("Erst aus dem Kopf aufschreiben, dann prüfen"), Toast.LENGTH_LONG).show(); return; }
+        List<Stroke> photos = new ArrayList<>();
+        for (int i = strokes.size() - 1; i >= 0 && photos.size() < 3; i--) {
+            Stroke s = strokes.get(i);
+            if (isPhoto(s) && !RectF.intersects(box(s), rb)) photos.add(0, s);
+        }
+        if (photos.isEmpty()) {
+            Toast.makeText(this, L.t("Kein Buchfoto auf diesem Board – Seite scannen, dann daneben aus dem Kopf schreiben"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        JSONArray src = new JSONArray();
+        for (Stroke p : photos) src.put(snapshot(box(p), java.util.Collections.singletonList(p), 1600f));
+        aiKv = new String[]{"quellen[]", src.toString()};
+        aiRunOn("abruf", recall, null);
+        aiKv = new String[0];
+        Toast.makeText(this, L.t("🧠 Buddy vergleicht mit dem Buch …"), Toast.LENGTH_SHORT).show();
     }
 
     /** ⬜ A white sheet behind the selected ink, so notes stay readable on a busy photo. No live filters, no battery. */
