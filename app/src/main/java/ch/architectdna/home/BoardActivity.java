@@ -63,7 +63,9 @@ public class BoardActivity extends Activity {
     private TextView title;
     private String boardId;
     private final List<View> colourDots = new ArrayList<>(), widthChips = new ArrayList<>();
-    private TextView eraserChip, snapChip, lassoChip;
+    private TextView eraserChip, snapChip, lassoChip, markerChip;
+    /** 🖍 MARKER: a see-through, wide highlighter in the chosen colour (black/ink → yellow). */
+    private boolean marker;
 
     /* ---------- strokes ---------- */
 
@@ -269,9 +271,17 @@ public class BoardActivity extends Activity {
             row2.addView(t);
         }
         if (row2 == bar) bar.addView(divider());
+        markerChip = chipView(L.t("🖍 MARKER"));
+        markerChip.setOnClickListener(v -> {
+            marker = !marker;
+            if (marker) { eraser = false; if (lasso) { lasso = false; clearSel(); } }
+            paintTools();
+        });
+        row2.addView(markerChip);
         eraserChip = chipView(L.t("RADIERER"));
         eraserChip.setOnClickListener(v -> {
             eraser = !eraser;
+            if (eraser) marker = false;
             if (eraser && lasso) { lasso = false; clearSel(); }
             paintTools();
         });
@@ -279,7 +289,7 @@ public class BoardActivity extends Activity {
         lassoChip = chipView(L.t("⬚ LASSO"));
         lassoChip.setOnClickListener(v -> {
             lasso = !lasso;
-            if (lasso) { eraser = false; Toast.makeText(this, L.t("Einkreisen → ziehen = verschieben · Ecke ⤡ = kleiner / grösser"), Toast.LENGTH_SHORT).show(); }
+            if (lasso) { eraser = false; marker = false; Toast.makeText(this, L.t("Einkreisen → ziehen = verschieben · Ecke ⤡ = kleiner / grösser"), Toast.LENGTH_SHORT).show(); }
             else clearSel();
             paintTools();
         });
@@ -1587,6 +1597,7 @@ public class BoardActivity extends Activity {
         }
         for (View v : widthChips) styleChip((TextView) v, (Float) v.getTag() == width);
         styleChip(eraserChip, eraser);
+        if (markerChip != null) styleChip(markerChip, marker);
         if (lassoChip != null) styleChip(lassoChip, lasso);
         if (snapChip != null) styleChip(snapChip, snap);
     }
@@ -1747,6 +1758,17 @@ public class BoardActivity extends Activity {
                 p.setStyle(Paint.Style.FILL);
                 c.drawCircle(s.pts[0], s.pts[1], s.width * (0.5f + s.pts[2]) / 2, p);
                 p.setStyle(Paint.Style.STROKE);
+            }
+            if (!s.eraser && (s.colour >>> 24) < 0xFF && s.n >= 6) {
+                // see-through ink (🖍 marker, Buddy's faint sketch): one path, even width, so overlaps don't get darker
+                Path hp = new Path();
+                hp.moveTo(s.pts[0], s.pts[1]);
+                for (int k = 3; k + 1 < s.n; k += 3) hp.lineTo(s.pts[k], s.pts[k + 1]);
+                p.setStrokeWidth(s.width);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(hp, p);
+                p.setXfermode(null);
+                return;
             }
             for (int k = 3; k + 2 < s.n; k += 3) {
                 p.setStrokeWidth(s.width * (s.eraser ? 3 : 0.5f + s.pts[k + 2]));
@@ -2146,6 +2168,11 @@ public class BoardActivity extends Activity {
                 current.colour = colour;
                 current.eraser = eraser;
                 current.width = dp(width) / zoom;
+                if (marker && !eraser) {
+                    int rgb = (colour & 0xFFFFFF) == (ink & 0xFFFFFF) || (colour & 0xFFFFFF) == 0 ? 0xFFD21F : colour & 0xFFFFFF;
+                    current.colour = 0x60000000 | rgb;
+                    current.width = dp(Math.max(width * 2.2f, 16)) / zoom;
+                }
                 drawId = e.getPointerId(0);
                 addPoint(e.getX(), e.getY(), e);
                 invalidate();
