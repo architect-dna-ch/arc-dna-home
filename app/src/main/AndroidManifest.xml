@@ -717,6 +717,19 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- ARC Beleg: receipts read on the phone, sorted into a monthly budget. -->
+        <activity
+            android:name=".BelegActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter android:label="ARC Beleg">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- ARC Shukr: Alhamdulillah moments, evening look-back, blessings journal. -->
         <activity
             android:name=".ShukrActivity"
@@ -1284,6 +1297,18 @@
             android:label="ARC Flexplan"
             android:roundIcon="@drawable/ic_line_plan"
             android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchBeleg"
+            android:exported="true"
+            android:icon="@drawable/ic_line_beleg"
+            android:label="ARC Beleg"
+            android:roundIcon="@drawable/ic_line_beleg"
+            android:targetActivity=".BelegActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
