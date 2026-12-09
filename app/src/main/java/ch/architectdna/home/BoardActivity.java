@@ -197,6 +197,14 @@ public class BoardActivity extends Activity {
         chips.addView(buddyChip);
         chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         chips.addView(chip(L.t("🐍 JAGD"), v -> snakeToggle()));
+        headChip = chip(L.t("🙂 KOPF"), v -> headToggle());
+        headChip.setOnLongClickListener(v -> {
+            boolean f = !prefs.getBoolean("headFlipX", false);
+            prefs.edit().putBoolean("headFlipX", f).apply();
+            Toast.makeText(this, L.t("Links/rechts getauscht"), Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        chips.addView(headChip);
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
@@ -407,6 +415,7 @@ public class BoardActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (cam != null) cam.stop();
+        if (head != null) headStop();
         save();
     }
 
@@ -421,6 +430,90 @@ public class BoardActivity extends Activity {
         if (cam != null) cam.destroy();
         super.onDestroy();
     }
+
+    /* ---------- 🙂 KOPF: turn or tilt your head to move over the page – left, right, up, down ---------- */
+
+    private android.widget.TextView headChip;
+    private HeadTracker head;
+    private float headP0 = Float.NaN, headY0, headVx, headVy;
+    private int headCalib;
+    private long headLast;
+
+    private void headToggle() {
+        if (head != null) { headStop(); Toast.makeText(this, L.t("Kopf-Steuerung aus"), Toast.LENGTH_SHORT).show(); return; }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 47);
+            return;
+        }
+        headP0 = Float.NaN;
+        headCalib = 0;
+        headVx = headVy = 0;
+        head = new HeadTracker(this, new HeadTracker.Listener() {
+            @Override public void onTilt(float degrees) { }
+            @Override public void onGaze(float vertical) { }
+            @Override public void onLost() { headVx = headVy = 0; }
+            @Override public void onError(String message) {
+                Toast.makeText(BoardActivity.this, message, Toast.LENGTH_SHORT).show();
+                headStop();
+            }
+            @Override public void onPose(float pitch, float yaw) { headPose(pitch, yaw); }
+        });
+        head.start(HeadTracker.Mode.NOD);
+        headChip.setText(L.t("🙂 KOPF · AN"));
+        Toast.makeText(this, L.t("Kurz gerade schauen … dann Kopf neigen oder drehen zum Bewegen. Lange drücken = links/rechts tauschen."), Toast.LENGTH_LONG).show();
+        headLast = SystemClock.uptimeMillis();
+        board.postOnAnimation(headTick);
+    }
+
+    private void headStop() {
+        if (head != null) head.stop();
+        head = null;
+        headVx = headVy = 0;
+        board.removeCallbacks(headTick);
+        if (headChip != null) headChip.setText(L.t("🙂 KOPF"));
+    }
+
+    /** Neutral = how you hold your head in the first second; a dead zone keeps reading still. */
+    private void headPose(float pitch, float yaw) {
+        if (headCalib < 8) {
+            headP0 = Float.isNaN(headP0) ? pitch : headP0 + (pitch - headP0) * 0.3f;
+            headY0 = headCalib == 0 ? yaw : headY0 + (yaw - headY0) * 0.3f;
+            headCalib++;
+            if (headCalib == 8) Toast.makeText(this, L.t("🙂 Bereit"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        float dp = pitch - headP0, dy = yaw - headY0;
+        if (prefs.getBoolean("headFlipX", false)) dy = -dy;
+        float max = dp(900);
+        headVy = speed(dp, max);           // looking down (pitch < neutral) → the page moves up
+        headVx = speed(dy, max);
+        if (Math.abs(dp) < 4 && Math.abs(dy) < 4) {                  // calm and straight: neutral follows slowly
+            headP0 += (pitch - headP0) * 0.01f;
+            headY0 += (yaw - headY0) * 0.01f;
+        }
+    }
+
+    private static float speed(float deg, float max) {
+        float a = Math.abs(deg) - 7;                                 // dead zone ±7°
+        if (a <= 0) return 0;
+        float f = Math.min(1f, a / 15f);
+        return Math.signum(deg) * f * f * max;
+    }
+
+    private final Runnable headTick = new Runnable() {
+        @Override public void run() {
+            if (head == null) return;
+            long now = SystemClock.uptimeMillis();
+            float dt = Math.min(0.05f, (now - headLast) / 1000f);
+            headLast = now;
+            if ((headVx != 0 || headVy != 0) && board.current == null && !board.panning && placing == null) {
+                board.tx += headVx * dt;
+                board.ty += headVy * dt;
+                board.update();
+            }
+            board.postOnAnimation(this);
+        }
+    };
 
     /* ---------- 📷 camera bubble: a live window over the board, the shot lands where it floats ---------- */
 
@@ -456,6 +549,7 @@ public class BoardActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 43 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) toggleCam();
+        if (code == 47 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) headToggle();
     }
 
     /** The photo goes on the board exactly where the bubble was; then it's yours to move and size. */
