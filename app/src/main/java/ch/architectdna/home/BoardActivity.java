@@ -752,28 +752,55 @@ public class BoardActivity extends Activity {
         List<Stroke> rest = new ArrayList<>();
         for (Stroke o : ink) if (!used.contains(o)) rest.add(o);
         if (!rest.isEmpty()) groups.add(rest);
+        java.util.IdentityHashMap<Stroke, Integer> order = new java.util.IdentityHashMap<>();
+        for (int i = 0; i < strokes.size(); i++) order.put(strokes.get(i), i);
         for (List<Stroke> g : groups) {
-            java.util.Collections.sort(g, (a, b) -> Float.compare(box(a).centerY(), box(b).centerY()));
+            // typical letter height in this cloud (median of the bigger strokes)
+            List<Float> hs = new ArrayList<>();
+            for (Stroke o : g) hs.add(box(o).height());
+            java.util.Collections.sort(hs);
+            float H = Math.max(dp(8), hs.get(Math.min(hs.size() - 1, hs.size() * 2 / 3)));
+            // pass 1: normal letters start or join lines (a line = a band around its centre)
             List<List<Stroke>> gl = new ArrayList<>();
-            List<RectF> span = new ArrayList<>();
-            for (Stroke o : g) {
+            List<float[]> band = new ArrayList<>();               // centreY, left, right, count
+            List<Stroke> small = new ArrayList<>();
+            List<Stroke> big = new ArrayList<>(g);
+            java.util.Collections.sort(big, (a, b) -> Float.compare(box(a).centerY(), box(b).centerY()));
+            for (Stroke o : big) {
                 RectF q = box(o);
-                float h = Math.max(q.height(), dp(6));
-                int hit = -1;
-                for (int i = 0; i < span.size(); i++) {
-                    RectF r = span.get(i);
-                    float ov = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
-                    if (q.centerY() >= r.top && q.centerY() <= r.bottom || ov > 0.5f * Math.min(h, r.height())) { hit = i; break; }
+                if (q.height() < 0.4f * H && q.width() < 1.5f * H) { small.add(o); continue; }   // dots, umlauts, commas
+                int hit = -1; float best = Float.MAX_VALUE;
+                for (int k = 0; k < band.size(); k++) {
+                    float d = Math.abs(band.get(k)[0] - q.centerY());
+                    if (d < 0.6f * H && d < best) { best = d; hit = k; }
                 }
-                if (hit < 0) { gl.add(new ArrayList<>()); span.add(new RectF(q)); hit = gl.size() - 1; }
-                else {                                         // tall letters (g, f, ß) must not stretch the line too far
-                    RectF r = span.get(hit);
-                    if (q.height() < r.height() * 1.6f) r.union(q);
-                }
+                if (hit < 0) { gl.add(new ArrayList<>()); band.add(new float[]{q.centerY(), q.left, q.right, 0}); hit = gl.size() - 1; }
+                float[] b = band.get(hit);
+                if (q.height() < 1.8f * H) b[0] = (b[0] * b[3] + q.centerY()) / (b[3] + 1);           // descenders don't drag the line
+                b[1] = Math.min(b[1], q.left); b[2] = Math.max(b[2], q.right); b[3]++;
                 gl.get(hit).add(o);
             }
-            for (List<Stroke> line : gl) java.util.Collections.sort(line, (a, b) -> Float.compare(box(a).left, box(b).left));
-            lines.addAll(gl);
+            // pass 2: small marks go to the nearest line they sit over
+            for (Stroke o : small) {
+                RectF q = box(o);
+                int hit = -1; float best = Float.MAX_VALUE;
+                for (int k = 0; k < band.size(); k++) {
+                    float[] b = band.get(k);
+                    if (q.centerX() < b[1] - H || q.centerX() > b[2] + H) continue;
+                    float d = Math.abs(b[0] - q.centerY());
+                    if (d < 1.3f * H && d < best) { best = d; hit = k; }
+                }
+                if (hit >= 0) gl.get(hit).add(o);
+            }
+            // lines top to bottom; inside a line the strokes in the order you wrote them
+            List<Integer> idx = new ArrayList<>();
+            for (int k = 0; k < gl.size(); k++) idx.add(k);
+            java.util.Collections.sort(idx, (a, b) -> Float.compare(band.get(a)[0], band.get(b)[0]));
+            for (int k : idx) {
+                List<Stroke> line = gl.get(k);
+                java.util.Collections.sort(line, (a, b) -> Integer.compare(order.getOrDefault(a, 0), order.getOrDefault(b, 0)));
+                lines.add(line);
+            }
             lines.add(null);                                   // paragraph break
         }
         return lines;
@@ -830,7 +857,13 @@ public class BoardActivity extends Activity {
                 ib.addStroke(sb.build());
                 t += 150;
             }
-            tasks.add(inkReader.recognize(ib.build()));
+            RectF lb = null;
+            for (Stroke o : line) { RectF q = box(o); if (lb == null) lb = new RectF(q); else lb.union(q); }
+            com.google.mlkit.vision.digitalink.RecognitionContext rc = com.google.mlkit.vision.digitalink.RecognitionContext.builder()
+                .setPreContext("")
+                .setWritingArea(new com.google.mlkit.vision.digitalink.WritingArea(Math.max(1, lb.width()), Math.max(1, lb.height() * 1.4f)))
+                .build();
+            tasks.add(inkReader.recognize(ib.build(), rc));
             at.add(i);
         }
         if (tasks.isEmpty()) { cleanText.setText(""); cleanState.setText(L.t("✍ NOCH NICHTS GESCHRIEBEN")); return; }
