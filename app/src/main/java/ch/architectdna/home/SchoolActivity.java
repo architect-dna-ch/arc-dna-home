@@ -269,6 +269,25 @@ public class SchoolActivity extends Activity {
             return true;
         });
         body.addView(place);
+        TextView guard = mono(11, ink2);
+        int gf = LearnGuard.fromMin(this), gt = LearnGuard.toMin(this);
+        guard.setText(LearnGuard.on(this)
+            ? String.format(Locale.ROOT, L.t("🛡 LERN-GRENZE %02d:%02d–%02d:%02d · %d MIN ANDERE APPS · AN  (lange drücken = Minuten)"),
+                gf / 60, gf % 60, gt / 60, gt % 60, LearnGuard.limitMin(this))
+            : L.t("🛡 LERN-GRENZE · AUS — tippen zum Einschalten"));
+        guard.setPadding(0, 0, 0, dp(12));
+        guard.setOnClickListener(v -> {
+            LearnGuard.prefs(this).edit().putBoolean("on", !LearnGuard.on(this)).apply();
+            render();
+        });
+        guard.setOnLongClickListener(v -> {
+            String[] opts = {"5", "10", "15", "20", "30"};
+            new AlertDialog.Builder(this).setTitle(L.t("Minuten in anderen Apps, bis es dunkel wird"))
+                .setItems(opts, (d, i) -> { LearnGuard.prefs(this).edit().putInt("limit", Integer.parseInt(opts[i])).apply(); render(); })
+                .show();
+            return true;
+        });
+        body.addView(guard);
         long now = System.currentTimeMillis(), until = now + 90L * 86_400_000L;
         List<Ev> list = new ArrayList<>();
         for (Ev e : events) if (e.end > now && e.start < until && isExam(e)) list.add(e);

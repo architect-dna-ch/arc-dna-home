@@ -246,6 +246,7 @@ public class ScrollAssistService extends AccessibilityService implements HeadTra
             }
             shadeUntil = 0;
             pendingPkg = pkg;
+            LearnGuard.front(this, pkg, event.getClassName() == null ? null : event.getClassName().toString());
             noteRecent(pkg);                       // keep the app-switcher's recent list current
             main.removeCallbacks(settle);
             main.postDelayed(settle, 500);
