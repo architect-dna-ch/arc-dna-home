@@ -512,8 +512,9 @@ public class BoardActivity extends Activity {
         }
         shutSince = 0;
         float extra = wide - eyeW0;
-        headZoom = extra > 0.22f ? Math.min(1f, (extra - 0.22f) / 0.25f + 0.35f) * 0.9f : 0;
-        if (extra < 0.1f) eyeW0 += (wide - eyeW0) * 0.01f;          // neutral drifts slowly with you
+        float on = 0.06f * prefs.getFloat("eyeSens", 1f);           // much more eager than before (was 0.22)
+        headZoom = extra > on ? Math.min(1f, (extra - on) / 0.12f + 0.4f) * 1.1f : 0;
+        if (extra < on * 0.5f) eyeW0 += (wide - eyeW0) * 0.01f;     // neutral drifts slowly with you
     }
 
     private static float speed(float deg, float max) {
