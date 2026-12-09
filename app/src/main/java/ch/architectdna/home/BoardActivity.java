@@ -207,6 +207,9 @@ public class BoardActivity extends Activity {
         chips.addView(headChip);
         chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
+        abrufChip = chip(L.t("🧠 ABRUF"), v -> abrufBounce());
+        abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
+        chips.addView(abrufChip);
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
         View camChip = chip(L.t("📷 SCAN"), v -> scanDoc());
         camChip.setOnLongClickListener(v -> { toggleCam(); return true; });     // hold = live camera bubble
@@ -2920,6 +2923,49 @@ public class BoardActivity extends Activity {
 
     private static boolean isPhoto(Stroke s) {
         return s.image != null && !s.image.startsWith("ai_") && !s.image.startsWith("emo_") && !s.image.startsWith("voice_") && !"paper.png".equals(s.image);
+    }
+
+    private TextView abrufChip;
+    private java.util.Set<Stroke> abrufBefore;
+    private float backTx, backTy;
+
+    /** 🧠 1st tap: bounce away from the page to empty paper. 2nd tap: Buddy checks what you wrote there. Hold: back to the page. */
+    private void abrufBounce() {
+        if (placing != null) finishPlacing();
+        if (abrufBefore == null) {
+            List<Stroke> all = new ArrayList<>();
+            for (Stroke s : strokes) if (!isAi(s)) all.add(s);
+            RectF b = contentBox(all);
+            if (b == null) { Toast.makeText(this, L.t("Erst eine Seite scannen oder Notizen machen"), Toast.LENGTH_SHORT).show(); return; }
+            abrufBefore = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            abrufBefore.addAll(strokes);
+            backTx = board.tx; backTy = board.ty;
+            float x = b.right + board.getWidth() / board.zoom * 0.6f;   // well clear of the page
+            flyTo(-x * board.zoom + dp(60), -b.top * board.zoom + dp(210));
+            abrufChip.setText(L.t("🧠 PRÜFEN"));
+            Toast.makeText(this, L.t("Buch zu 📕 Schreib aus dem Kopf, was du noch weisst. Dann 🧠 PRÜFEN."), Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<Stroke> l = new ArrayList<>();
+        for (Stroke s : strokes) if (!abrufBefore.contains(s) && s.image == null && !s.eraser) l.add(s);
+        if (l.isEmpty()) { Toast.makeText(this, L.t("Noch nichts aus dem Kopf geschrieben · lange drücken = zurück zur Seite"), Toast.LENGTH_LONG).show(); return; }
+        abrufBefore = null;
+        abrufChip.setText(L.t("🧠 ABRUF"));
+        abruf(l);
+    }
+
+    private void flyTo(float tx, float ty) {
+        final float x0 = board.tx, y0 = board.ty;
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
+        a.setDuration(650);
+        a.setInterpolator(new android.view.animation.OvershootInterpolator(1.4f));
+        a.addUpdateListener(v -> {
+            float f = (float) v.getAnimatedValue();
+            board.tx = x0 + (tx - x0) * f;
+            board.ty = y0 + (ty - y0) * f;
+            board.update();
+        });
+        a.start();
     }
 
     /** From the KI menu: your handwriting on screen is the recall (scroll away from the page first). */
