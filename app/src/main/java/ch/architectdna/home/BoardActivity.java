@@ -758,9 +758,19 @@ public class BoardActivity extends Activity {
         List<Stroke> rest = new ArrayList<>();
         for (Stroke o : ink) if (!used.contains(o)) rest.add(o);
         if (!rest.isEmpty()) groups.add(rest);
+        for (List<Stroke> g : groups) {
+            lines.addAll(groupLines(g));
+            lines.add(null);                                   // paragraph break
+        }
+        return lines;
+    }
+
+    /** Handwriting split into lines, top to bottom; inside a line the strokes in the order they were written. */
+    private List<List<Stroke>> groupLines(List<Stroke> g) {
+        List<List<Stroke>> out = new ArrayList<>();
+        if (g.isEmpty()) return out;
         java.util.IdentityHashMap<Stroke, Integer> order = new java.util.IdentityHashMap<>();
         for (int i = 0; i < strokes.size(); i++) order.put(strokes.get(i), i);
-        for (List<Stroke> g : groups) {
             // typical letter height in this cloud (median of the bigger strokes)
             List<Float> hs = new ArrayList<>();
             for (Stroke o : g) hs.add(box(o).height());
@@ -805,11 +815,101 @@ public class BoardActivity extends Activity {
             for (int k : idx) {
                 List<Stroke> line = gl.get(k);
                 java.util.Collections.sort(line, (a, b) -> Integer.compare(order.getOrDefault(a, 0), order.getOrDefault(b, 0)));
-                lines.add(line);
+                out.add(line);
             }
-            lines.add(null);                                   // paragraph break
+        return out;
+    }
+
+    /** Typical letter height of some strokes (2/3 quantile, so dots don't pull it down). */
+    private float typicalH(List<Stroke> g) {
+        List<Float> hs = new ArrayList<>();
+        for (Stroke o : g) hs.add(box(o).height());
+        if (hs.isEmpty()) return dp(20);
+        java.util.Collections.sort(hs);
+        return Math.max(dp(8), hs.get(Math.min(hs.size() - 1, hs.size() * 2 / 3)));
+    }
+
+    /* ---------- ✒ SCHÖN: your own handwriting, tidied – straight lines, one letter size, even spacing ---------- */
+
+    private void selBeautify() {
+        List<Stroke> ink = new ArrayList<>();
+        for (Stroke o : sel) if (o.image == null && !o.eraser && o.n >= 3 && !isAi(o)) ink.add(o);
+        if (ink.isEmpty()) { Toast.makeText(this, L.t("Keine Handschrift ausgewählt"), Toast.LENGTH_SHORT).show(); return; }
+        List<List<Stroke>> lines = groupLines(ink);
+        float T = typicalH(ink);                                // one letter size for everything
+        float left = Float.MAX_VALUE, top = Float.MAX_VALUE;
+        for (Stroke o : ink) { RectF q = box(o); left = Math.min(left, q.left); top = Math.min(top, q.top); }
+        float pitch = T * 2.3f, baseY = top + T * 1.15f;
+        java.util.IdentityHashMap<Stroke, float[]> target = new java.util.IdentityHashMap<>();
+        java.util.IdentityHashMap<Stroke, Float> targetW = new java.util.IdentityHashMap<>();
+        for (int li = 0; li < lines.size(); li++) {
+            List<Stroke> line = lines.get(li);
+            float h = typicalH(line);
+            // baseline: least squares through the bottoms of the normal-sized strokes
+            double sx = 0, sy = 0, sxx = 0, sxy = 0; int n = 0;
+            for (Stroke o : line) {
+                RectF q = box(o);
+                if (q.height() < 0.4f * h || q.height() > 1.4f * h) continue;
+                sx += q.centerX(); sy += q.bottom; sxx += q.centerX() * q.centerX(); sxy += q.centerX() * q.bottom; n++;
+            }
+            double slope = 0, icpt;
+            if (n >= 2 && sxx * n - sx * sx > 1) slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+            slope = Math.max(-0.27, Math.min(0.27, slope));     // at most ~15°
+            if (n > 0) icpt = (sy - slope * sx) / n;
+            else { RectF q = box(line.get(0)); icpt = q.bottom; }
+            float ang = (float) Math.atan(slope), cos = (float) Math.cos(-ang), sin = (float) Math.sin(-ang);
+            RectF lb = null;
+            for (Stroke o : line) { RectF q = box(o); if (lb == null) lb = new RectF(q); else lb.union(q); }
+            float ox = lb.left, oy = (float) (icpt + slope * lb.left);            // left end of the baseline
+            float k = Math.max(0.6f, Math.min(1.7f, T / h));
+            // words: strokes by x, a gap wider than ~half a letter starts a new word
+            List<Stroke> byX = new ArrayList<>(line);
+            java.util.Collections.sort(byX, (a, b) -> Float.compare(box(a).left, box(b).left));
+            java.util.IdentityHashMap<Stroke, Float> shift = new java.util.IdentityHashMap<>();
+            float right = -Float.MAX_VALUE, extra = 0;
+            for (Stroke o : byX) {
+                RectF q = box(o);
+                if (right > -Float.MAX_VALUE && q.left - right > 0.55f * h) extra += 0.75f * h - (q.left - right);   // even word gaps
+                shift.put(o, extra);
+                right = Math.max(right, q.right);
+            }
+            float ny = baseY + li * pitch;
+            for (Stroke o : line) {
+                float[] t = java.util.Arrays.copyOf(o.pts, o.pts.length);
+                float sh = shift.get(o);
+                for (int q = 0; q + 1 < o.n; q += 3) {
+                    float x = o.pts[q] - ox, y = o.pts[q + 1] - oy;
+                    float rx = x * cos - y * sin, ry = x * sin + y * cos;   // straighten
+                    t[q] = left + (rx + sh) * k;
+                    t[q + 1] = ny + ry * k;
+                }
+                target.put(o, t);
+                targetW.put(o, o.width * (0.5f + 0.5f * k));
+            }
         }
-        return lines;
+        Move m = new Move();
+        List<float[]> from = new ArrayList<>();
+        for (Stroke o : target.keySet()) { m.moved.add(o); m.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); m.oldW.add(o.width); from.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
+        m.count = strokes.size();
+        pushMove(m);
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0, 1);
+        a.setDuration(600);
+        a.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        a.addUpdateListener(an -> {
+            float f = (float) an.getAnimatedValue();
+            for (int i = 0; i < m.moved.size(); i++) {
+                Stroke o = m.moved.get(i);
+                float[] s0 = from.get(i), t = target.get(o);
+                for (int q = 0; q < o.n; q++) o.pts[q] = (q % 3 == 2) ? s0[q] : s0[q] + (t[q] - s0[q]) * f;
+                o.width = m.oldW.get(i) + (targetW.get(o) - m.oldW.get(i)) * f;
+            }
+            board.rebuild();
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) { board.rebuild(); save(); showSelBar(); }
+        });
+        a.start();
+        Toast.makeText(this, L.t("✒ Schön gemacht · ↶ = wie vorher"), Toast.LENGTH_SHORT).show();
     }
 
     private void cleanRead() {
@@ -3465,6 +3565,7 @@ public class BoardActivity extends Activity {
             selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
             selBar.addView(chip(L.t("▦ ORDNEN"), v -> selArrange()));
             selBar.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
+            selBar.addView(chip(L.t("✒ SCHÖN"), v -> selBeautify()));
             selBar.addView(chip(L.t("🧠 ABRUF"), v -> { List<Stroke> l = new ArrayList<>(); for (Stroke o : strokes) if (sel.contains(o) && o.image == null) l.add(o); abruf(l); }));
             selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
                 List<Stroke> l = new ArrayList<>();
