@@ -388,7 +388,8 @@ public class BelegActivity extends Activity {
         }
         if (!prices.isEmpty()) {
             float first = prices.get(0).b.top;
-            names.removeIf(n -> n.cy() < first - lh * 2.5f);         // shop header, address
+            final float cut = first - lh * 2.5f;
+            names.removeIf(n -> n.cy() < cut);         // shop header, address
             if (names.size() == prices.size()) {
                 for (int i = 0; i < names.size(); i++) items.add(new String[]{names.get(i).s, prices.get(i).s});
             } else {
@@ -411,7 +412,7 @@ public class BelegActivity extends Activity {
             float p = money(s[1]);
             if (p == 0) continue;
             sum += p;
-            it.put(new JSONArray().put(s[0]).put(p).put(guess(s[0])));
+            try { it.put(new JSONArray().put(s[0]).put(p).put(guess(s[0]))); } catch (Exception ignored) { }
         }
         float total = sum;
         if (stop != null) {
