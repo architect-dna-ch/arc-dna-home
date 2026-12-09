@@ -291,6 +291,12 @@ public class BoardActivity extends Activity {
             if (eraser && lasso) { lasso = false; clearSel(); }
             paintTools();
         });
+        eraserChip.setOnLongClickListener(v -> {
+            boolean on = !prefs.getBoolean("scribble", true);
+            prefs.edit().putBoolean("scribble", on).apply();
+            Toast.makeText(this, on ? L.t("✍ Wegkritzeln AN") : L.t("✍ Wegkritzeln AUS – nur noch Radierer löscht"), Toast.LENGTH_SHORT).show();
+            return true;
+        });
         row2.addView(eraserChip);
         lassoChip = chipView(L.t("⬚ LASSO"));
         lassoChip.setOnClickListener(v -> {
@@ -2414,6 +2420,7 @@ public class BoardActivity extends Activity {
                 removeCallbacks(pickUp);
                 postDelayed(pickUp, 450);
                 current = new Stroke();
+                born.put(current, SystemClock.uptimeMillis());
                 current.colour = colour;
                 current.eraser = eraser;
                 current.width = dp(width) / zoom;
@@ -3914,11 +3921,15 @@ public class BoardActivity extends Activity {
     }
 
     /** ✍ Scribble over words (fast zig-zag) → they're gone. A scribble on empty paper stays as ink. */
+    private final java.util.WeakHashMap<Stroke, Long> born = new java.util.WeakHashMap<>();
+
     private boolean scribbleErase(Stroke st) {
+        if (!prefs.getBoolean("scribble", true)) return false;
         if (st.image != null || st.eraser || st.n < 30) return false;
         RectF r = box(st);
         float lh = letterH();
         if (r.width() < lh * 0.8f && r.height() < lh * 0.8f) return false;
+        if (r.height() < lh * 0.6f) return false;                         // flat cursive (m, n, u, w) is not a scribble
         float len = 0;
         int turns = 0, dir = 0;
         float lastX = st.pts[0], run = 0;
@@ -3934,7 +3945,8 @@ public class BoardActivity extends Activity {
             run += Math.abs(mx);
             lastX = st.pts[k];
         }
-        if (turns < 5 || len < (r.width() + r.height()) * 2.5f) return false;
+        if (turns < 8 || len < (r.width() + r.height()) * 3.5f) return false;
+        Long t0 = born.get(st);
         RectF zone = new RectF(r);
         zone.inset(-lh * 0.15f, -lh * 0.15f);
         Move m = new Move();
@@ -3944,6 +3956,8 @@ public class BoardActivity extends Activity {
             if (o.image != null) {
                 if (!isAi(o) || !zone.contains(box(o).centerX(), box(o).centerY())) continue;
             } else {
+                Long tb = born.get(o);                               // written in the same flow (dots, accents) → part of the word
+                if (t0 != null && tb != null && t0 - tb < 2500) continue;
                 int in = 0, all = 0;
                 for (int k = 0; k + 1 < o.n; k += 3) { all++; if (zone.contains(o.pts[k], o.pts[k + 1])) in++; }
                 if (all == 0 || in * 10 < all * 6) continue;
@@ -3952,6 +3966,9 @@ public class BoardActivity extends Activity {
             m.at.add(i);
         }
         if (m.deleted.isEmpty()) return false;
+        RectF under = null;
+        for (Stroke o : m.deleted) { RectF q = box(o); if (under == null) under = new RectF(q); else under.union(q); }
+        if (under.width() < r.width() * 0.5f) return false;             // a real scribble covers the words it crosses out
         strokes.removeAll(m.deleted);
         strokes.remove(st);                                  // the scribble itself is never brought back
         m.count = strokes.size();
