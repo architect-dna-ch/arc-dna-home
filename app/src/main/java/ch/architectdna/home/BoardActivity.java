@@ -179,20 +179,49 @@ public class BoardActivity extends Activity {
             cl.setMargins(0, dp(8), 0, 0);
             top.addView(chipScroll, cl);
         }
+        // grouped by what they do: board · insert · learn · view · play
+        group(chips, "BOARD", true);
         chips.addView(chip("BOARDS", v -> showBoards()));
+        chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
+        chips.addView(chip(L.t("TEILEN"), v -> share()));
+        group(chips, L.t("EINFÜGEN"), false);
+        View camChip = chip(L.t("📷 SCAN"), v -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN_FULL));
+        camChip.setOnLongClickListener(v -> {                                 // hold: Google's edge-crop scanner or the live camera bubble
+            new AlertDialog.Builder(this).setItems(new String[]{L.t("📄 Google-Scanner (Ränder zuschneiden)"), L.t("🫧 Live-Kamera-Blase")},
+                (d, w) -> { if (w == 0) scanDoc(); else toggleCam(); }).show();
+            return true;
+        });
+        chips.addView(camChip);
+        chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
+        chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
+        chips.addView(chip(L.t("📄 WORD"), v -> pickDoc()));
+        chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
+        group(chips, L.t("LERNEN"), false);
+        chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
+        abrufChip = chip(L.t("🧠 ABRUF"), v -> abrufBounce());
+        abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
+        chips.addView(abrufChip);
+        chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
+        group(chips, L.t("ANSICHT"), false);
         cloudChip = chip(cloudLabel(), v -> {
             prefs.edit().putBoolean("clouds", !prefs.getBoolean("clouds", true)).apply();
             cloudChip.setText(cloudLabel());
             board.invalidate();
         });
         chips.addView(cloudChip);
-        paperChip = chip(paperLabel(), v -> paperToggle());
-        paperChip.setOnLongClickListener(v -> { paperCalibrate(); return true; });
-        chips.addView(paperChip);
         chips.addView(chip(L.t("☰ EBENEN"), v -> layersToggle()));
         TextView cleanChip = chip(L.t("✍ SAUBER"), v -> cleanToggle());
         cleanChip.setOnLongClickListener(v -> { cleanLanguage(); return true; });
         chips.addView(cleanChip);
+        headChip = chip(L.t("🙂 KOPF"), v -> headToggle());
+        headChip.setOnLongClickListener(v -> {
+            boolean f = !prefs.getBoolean("headFlipX", false);
+            prefs.edit().putBoolean("headFlipX", f).apply();
+            Toast.makeText(this, L.t("Links/rechts getauscht"), Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        chips.addView(headChip);
+        group(chips, L.t("SPIEL"), false);
         buddyChip = chip(buddyLabel(), v -> {
             if (mischief.foxHere()) {
                 mischief.callPolice();             // the fox is about: the robo police comes
@@ -206,29 +235,6 @@ public class BoardActivity extends Activity {
         chips.addView(buddyChip);
         chips.addView(chip(L.t("⚔ KAMPF"), v -> battle()));
         chips.addView(chip(L.t("🐍 JAGD"), v -> snakeToggle()));
-        headChip = chip(L.t("🙂 KOPF"), v -> headToggle());
-        headChip.setOnLongClickListener(v -> {
-            boolean f = !prefs.getBoolean("headFlipX", false);
-            prefs.edit().putBoolean("headFlipX", f).apply();
-            Toast.makeText(this, L.t("Links/rechts getauscht"), Toast.LENGTH_SHORT).show();
-            return true;
-        });
-        chips.addView(headChip);
-        chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
-        chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
-        abrufChip = chip(L.t("🧠 ABRUF"), v -> abrufBounce());
-        abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
-        chips.addView(abrufChip);
-        chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
-        View camChip = chip(L.t("📷 SCAN"), v -> startActivityForResult(new Intent(this, ScanActivity.class), SCAN_FULL));
-        camChip.setOnLongClickListener(v -> { scanDoc(); return true; });   // Google's scanner (edge crop) on long-press
-        camChip.setOnLongClickListener(v -> { toggleCam(); return true; });     // hold = live camera bubble
-        chips.addView(camChip);
-        chips.addView(chip(L.t("+ BILD"), v -> pickImage()));
-        chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
-        chips.addView(chip(L.t("📄 WORD"), v -> pickDoc()));
-        chips.addView(chip(L.t("+ NEU"), v -> newBoard()));
-        chips.addView(chip(L.t("TEILEN"), v -> share()));
         ui.addView(top);
         ui.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -403,6 +409,10 @@ public class BoardActivity extends Activity {
         split.addView(docGrip, wide ? new LinearLayout.LayoutParams(dp(16), -1) : new LinearLayout.LayoutParams(-1, dp(1)));
         split.addView(root, wide ? new LinearLayout.LayoutParams(0, -1, 1f) : new LinearLayout.LayoutParams(-1, 0, 0.55f));
         setContentView(split);
+        paperChip = paperFab();
+        FrameLayout.LayoutParams fabL = new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM | Gravity.END);
+        fabL.setMargins(0, 0, dp(22), dp(130));
+        root.addView(paperChip, fabL);
         getWindow().getDecorView();   // must exist before getInsetsController() (Android 16 NPE)
         if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null && !night) {
             int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -1248,6 +1258,222 @@ public class BoardActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    /* ---------- 😀 • Buddy alongside you: a fitting sticker after a line, a contrast bullet before list lines ---------- */
+
+    private Stroke companionLast;
+    private final Runnable companion = this::companionRun;
+
+    private static final String[][] EMOJI_WORDS = {
+        {"kaffee", "☕"}, {"tee", "🍵"}, {"servier", "☕"}, {"essen", "🍽️"}, {"brot", "🍞"}, {"wasser", "💧"}, {"coffee", "☕"}, {"food", "🍽️"},
+        {"lach", "😄"}, {"scherz", "😅"}, {"witz", "😂"}, {"humor", "😄"}, {"lächel", "😊"}, {"joke", "😅"}, {"smile", "😊"},
+        {"gefährt", "🤝"}, {"freund", "🤝"}, {"companion", "🤝"}, {"friend", "🤝"}, {"zusammen", "🤝"}, {"gemeinsam", "🤝"}, {"bruder", "🤝"},
+        {"famil", "👨‍👩‍👧"}, {"kind", "🧒"}, {"mutter", "🤱"}, {"vater", "👨"}, {"heirat", "💍"}, {"ehe", "💍"}, {"frau", "👩"},
+        {"gebet", "🤲"}, {"beten", "🤲"}, {"bete", "🤲"}, {"dua", "🤲"}, {"salah", "🤲"}, {"prayer", "🤲"}, {"pray", "🤲"},
+        {"moschee", "🕌"}, {"masjid", "🕌"}, {"qur", "📖"}, {"koran", "📖"}, {"buch", "📖"}, {"lesen", "📖"}, {"book", "📖"}, {"read", "📖"},
+        {"hadith", "📜"}, {"prophet", "🌙"}, {"gesandte", "🌙"}, {"fasten", "🌙"}, {"ramadan", "🌙"}, {"allah", "☝️"}, {"tawhid", "☝️"},
+        {"zakat", "💰"}, {"spende", "💝"}, {"sadaqa", "💝"}, {"geld", "💰"}, {"money", "💰"}, {"preis", "💰"}, {"kosten", "💰"},
+        {"herz", "❤️"}, {"liebe", "❤️"}, {"love", "❤️"}, {"heart", "❤️"}, {"barmherz", "💗"}, {"mitgefühl", "💗"}, {"güte", "💗"},
+        {"geduld", "⏳"}, {"zeit", "⏳"}, {"time", "⏳"}, {"warten", "⏳"}, {"schnell", "⚡"}, {"energie", "⚡"}, {"kraft", "💪"}, {"stark", "💪"},
+        {"wahrheit", "✅"}, {"richtig", "✅"}, {"ehrlich", "✅"}, {"lüge", "❌"}, {"falsch", "❌"}, {"verbot", "🚫"}, {"haram", "🚫"},
+        {"wissen", "🧠"}, {"lern", "🧠"}, {"denk", "🤔"}, {"frage", "❓"}, {"warum", "❓"}, {"idee", "💡"}, {"idea", "💡"},
+        {"schule", "🏫"}, {"prüfung", "📝"}, {"test", "📝"}, {"schreib", "✍️"}, {"rechn", "🧮"}, {"zahl", "🔢"}, {"mathe", "📐"},
+        {"reise", "🧳"}, {"hijra", "🐪"}, {"wüste", "🏜️"}, {"mekka", "🕋"}, {"medina", "🕌"}, {"land", "🗺️"}, {"stadt", "🏙️"},
+        {"krieg", "⚔️"}, {"kampf", "⚔️"}, {"frieden", "🕊️"}, {"peace", "🕊️"}, {"sieg", "🏆"}, {"ziel", "🎯"}, {"goal", "🎯"},
+        {"arbeit", "🛠️"}, {"hilf", "🤲"}, {"helfen", "🙌"}, {"dien", "🙌"}, {"help", "🙌"}, {"gemeinschaft", "👥"}, {"leute", "👥"},
+        {"tier", "🐾"}, {"kamel", "🐪"}, {"pferd", "🐎"}, {"katze", "🐈"}, {"natur", "🌿"}, {"baum", "🌳"}, {"sonne", "☀️"}, {"mond", "🌙"},
+        {"schlaf", "😴"}, {"müde", "😴"}, {"traurig", "😢"}, {"weinen", "😢"}, {"angst", "😨"}, {"froh", "😊"}, {"freude", "😊"}, {"glück", "🍀"},
+        {"demut", "🙇"}, {"bescheiden", "🙇"}, {"einfach", "🪶"}, {"sauber", "🧼"}, {"rein", "💧"}, {"wudu", "💧"}, {"kleid", "👕"},
+        {"gesund", "🍏"}, {"krank", "🤒"}, {"tod", "🕯️"}, {"leben", "🌱"}, {"jung", "🌱"}, {"alt", "👴"}, {"jahr", "📅"}, {"tag", "📅"},
+        {"bank", "🏦"}, {"konto", "🏦"}, {"soll", "📒"}, {"haben", "📒"}, {"bilanz", "⚖️"}, {"recht", "⚖️"}, {"gesetz", "⚖️"}, {"gerecht", "⚖️"},
+        {"energie", "⚡"}, {"strom", "🔌"}, {"physik", "🧲"}, {"chemie", "🧪"}, {"umwelt", "🌍"}, {"klima", "🌡️"}, {"wetter", "🌦️"},
+    };
+
+    /** The best sticker for a line of text, or null when nothing fits well. */
+    static String emojiFor(String text) {
+        String t = " " + text.toLowerCase(java.util.Locale.GERMAN) + " ";
+        for (String[] e : EMOJI_WORDS) {
+            String w = e[0];
+            int at = t.indexOf(w);
+            if (at < 0) continue;
+            if (w.length() <= 4 && Character.isLetter(t.charAt(at - 1))) continue;   // short words only at a word start
+            return e[1];
+        }
+        return null;
+    }
+
+    private void companionRun() {
+        Stroke last = companionLast;
+        companionLast = null;
+        boolean stick = prefs.getBoolean("autoSticker", true), bullets = prefs.getBoolean("autoBullets", true);
+        if (last == null || !strokes.contains(last) || (!stick && !bullets) || lasso || placing != null || board.current != null) return;
+        if (snake != null && snake.running()) return;
+        // the cloud this line is in
+        board.cluster();
+        RectF lb0 = box(last);
+        float[] cl = null;
+        for (float[] c : board.clusters) if (lb0.centerX() >= c[0] - 1 && lb0.centerX() <= c[2] + 1 && lb0.centerY() >= c[1] - 1 && lb0.centerY() <= c[3] + 1) { cl = c; break; }
+        List<Stroke> ink = new ArrayList<>();
+        for (Stroke o : strokes) {
+            if (o.image != null || o.eraser || o.n <= 3 || (o.colour >>> 24) != 0xFF) continue;
+            RectF q = box(o);
+            if (cl == null ? RectF.intersects(q, new RectF(lb0.left - dp(400), lb0.top - dp(200), lb0.right + dp(400), lb0.bottom + dp(200)))
+                : q.centerX() >= cl[0] - 1 && q.centerX() <= cl[2] + 1 && q.centerY() >= cl[1] - 1 && q.centerY() <= cl[3] + 1) ink.add(o);
+        }
+        List<List<Stroke>> lines = groupLines(ink);
+        List<Stroke> mine = null;
+        for (List<Stroke> l : lines) if (l.contains(last)) { mine = l; break; }
+        if (mine == null) return;
+        if (bullets) companionBullets(lines);
+        if (stick) companionSticker(mine);
+    }
+
+    private RectF lineBox(List<Stroke> line) {
+        RectF r = null;
+        for (Stroke o : line) { RectF q = box(o); if (r == null) r = new RectF(q); else r.union(q); }
+        return r;
+    }
+
+    /** A contrast dot before each line of a list (2+ lines starting at the same left edge; headings left out). */
+    private void companionBullets(List<List<Stroke>> lines) {
+        if (lines.size() < 2) return;
+        List<Float> hs = new ArrayList<>();
+        for (List<Stroke> l : lines) hs.add(typicalH(l));
+        List<Float> sorted = new ArrayList<>(hs);
+        java.util.Collections.sort(sorted);
+        float med = sorted.get(sorted.size() / 2);
+        float minLeft = Float.MAX_VALUE;
+        for (int i = 0; i < lines.size(); i++) if (hs.get(i) <= med * 1.4f) minLeft = Math.min(minLeft, lineBox(lines.get(i)).left);
+        List<Integer> list = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            if (hs.get(i) > med * 1.4f) continue;                          // a heading
+            if (lineBox(lines.get(i)).left - minLeft > med * 1.8f) continue;     // indented continuation
+            list.add(i);
+        }
+        if (list.size() < 2) return;
+        boolean added = false;
+        for (int i : list) {
+            List<Stroke> l = lines.get(i);
+            RectF r = lineBox(l);
+            float h = hs.get(i), cy = r.centerY();
+            // already has a dot (or a hand-drawn one) just left of it?
+            boolean has = false;
+            for (Stroke o : strokes) {
+                if (o.image != null || o.eraser) continue;
+                RectF q = box(o);
+                if (q.right <= r.left + 1 && q.right >= r.left - h * 2.4f && q.centerY() > cy - h && q.centerY() < cy + h && q.width() < h && q.height() < h) { has = true; break; }
+            }
+            if (has) continue;
+            Stroke d = new Stroke();
+            d.colour = contrast(l.get(0).colour);
+            d.width = Math.max(dp(5), h * 0.3f);
+            d.add(r.left - h * 1.1f, cy, 0.5f);
+            strokes.add(d);
+            added = true;
+        }
+        if (added) { redo.clear(); board.rebuild(); save(); }
+    }
+
+    /** A colour that stands out next to the ink: warm ink gets violet, cool ink gets orange, black gets rust. */
+    private int contrast(int c) {
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        if (hsv[1] < 0.25f || hsv[2] < 0.3f) return rust;
+        float h = hsv[0];
+        if (h < 70 || h > 330) return 0xFFA77BFF;          // red, orange, yellow → violet
+        if (h < 170) return 0xFFE0613F;                    // green → coral
+        return 0xFFF29A1F;                                 // blue, violet → orange
+    }
+
+    /** Reads the line you just finished and, if a sticker fits its meaning, puts one at its end. */
+    private void companionSticker(List<Stroke> line) {
+        RectF r = lineBox(line);
+        float h = typicalH(line);
+        for (Stroke o : strokes) {                                     // one sticker per line
+            if (o.image == null || !o.image.startsWith("emo_")) continue;
+            RectF q = box(o);
+            if (q.centerY() > r.top - h * 0.3f && q.centerY() < r.bottom + h * 0.3f && q.left > r.left && q.left < r.right + h * 5) return;
+        }
+        withInkReader(() -> {
+            com.google.mlkit.vision.digitalink.Ink.Builder ib = com.google.mlkit.vision.digitalink.Ink.builder();
+            long t = 0;
+            for (Stroke o : line) {
+                com.google.mlkit.vision.digitalink.Ink.Stroke.Builder sb = com.google.mlkit.vision.digitalink.Ink.Stroke.builder();
+                for (int k = 0; k + 1 < o.n; k += 3) sb.addPoint(com.google.mlkit.vision.digitalink.Ink.Point.create(o.pts[k], o.pts[k + 1], t += 12));
+                ib.addStroke(sb.build());
+                t += 150;
+            }
+            com.google.mlkit.vision.digitalink.RecognitionContext rc = com.google.mlkit.vision.digitalink.RecognitionContext.builder()
+                .setPreContext("").setWritingArea(new com.google.mlkit.vision.digitalink.WritingArea(Math.max(1, r.width()), Math.max(1, r.height() * 1.4f))).build();
+            inkReader.recognize(ib.build(), rc).addOnSuccessListener(res -> {
+                if (res.getCandidates().isEmpty()) return;
+                String em = null;
+                for (int c = 0; c < Math.min(3, res.getCandidates().size()) && em == null; c++) em = emojiFor(res.getCandidates().get(c).getText());
+                if (em == null || !strokes.containsAll(line)) return;
+                String name = emojiImage(em);
+                if (name == null) return;
+                float size = Math.max(dp(26), h * 1.5f);
+                float right = r.right;
+                for (Stroke o : strokes) {                                 // don't land on other ink in that line
+                    if (o.image != null || o.eraser) continue;
+                    RectF q = box(o);
+                    if (q.centerY() > r.top && q.centerY() < r.bottom && q.left >= r.right && q.left < r.right + size * 1.6f) right = Math.max(right, q.right);
+                }
+                Stroke s = new Stroke();
+                s.image = name;
+                s.width = -1;
+                s.pts = new float[]{right + h * 0.7f, r.centerY() - size / 2, size, size, 0, 0, 1, 1, (float) (Math.random() * 16 - 8)};
+                s.n = 9;
+                strokes.add(s);
+                redo.clear();
+                board.rebuild();
+                save();
+            });
+        });
+    }
+
+    /** Runs once the handwriting reader is ready (downloads the language model the first time). */
+    private void withInkReader(Runnable then) {
+        String lang = prefs.getString("inkLang", "de-CH");
+        if (inkReader != null && lang.equals(inkLang)) { then.run(); return; }
+        try {
+            com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier id =
+                com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier.fromLanguageTag(lang);
+            if (id == null) id = com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier.fromLanguageTag("de-DE");
+            com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel model =
+                com.google.mlkit.vision.digitalink.DigitalInkRecognitionModel.builder(id).build();
+            com.google.mlkit.common.model.RemoteModelManager.getInstance()
+                .download(model, new com.google.mlkit.common.model.DownloadConditions.Builder().build())
+                .addOnSuccessListener(x -> {
+                    if (inkReader != null) inkReader.close();
+                    inkReader = com.google.mlkit.vision.digitalink.DigitalInkRecognition.getClient(
+                        com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions.builder(model).build());
+                    inkLang = lang;
+                    then.run();
+                });
+        } catch (Exception ignored) { }
+    }
+
+    /** The picture file for an emoji sticker (made once, then reused). */
+    private String emojiImage(String em) {
+        StringBuilder id = new StringBuilder("emo_");
+        for (int i = 0; i < em.length(); ) { int cp = em.codePointAt(i); id.append(Integer.toHexString(cp)).append('_'); i += Character.charCount(cp); }
+        String name = id.append(".png").toString();
+        File f = new File(pictureDir(), name);
+        if (!f.exists()) {
+            Bitmap bm = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bm);
+            Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tp.setTextSize(200);
+            tp.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            c.drawText(em, 128, 128 - (fm.ascent + fm.descent) / 2, tp);
+            try (FileOutputStream out = new FileOutputStream(f)) { bm.compress(Bitmap.CompressFormat.PNG, 100, out); }
+            catch (IOException e) { return null; }
+            pictures.put(name, bm);
+        }
+        return name;
     }
 
     private void stickEmoji(String em) {
@@ -2551,6 +2777,7 @@ public class BoardActivity extends Activity {
             if (a == MotionEvent.ACTION_DOWN) {
                 removeCallbacks(mathCheck);
                 removeCallbacks(sketchCheck);           // still marking: Buddy waits
+                removeCallbacks(companion);
                 panning = false;
                 pressX = e.getX();
                 pressY = e.getY();
@@ -2613,6 +2840,7 @@ public class BoardActivity extends Activity {
                 else if (wasInk && prefs.getBoolean("autoResult", false)) postDelayed(mathCheck, 1300);
                 if (wasInk && !strokes.isEmpty()) sketchArm(strokes.get(strokes.size() - 1));
                 if (wasInk && cleanPanel != null) { board.removeCallbacks(cleanRefresh); board.postDelayed(cleanRefresh, 1500); }
+                if (wasInk && !strokes.isEmpty()) { companionLast = strokes.get(strokes.size() - 1); board.removeCallbacks(companion); board.postDelayed(companion, 2200); }
             } else if (a == MotionEvent.ACTION_CANCEL) {
                 current = null;
                 invalidate();
@@ -2798,7 +3026,9 @@ public class BoardActivity extends Activity {
             "🧮 " + (auto ? L.t("Auto-Resultat: AN") : L.t("Auto-Resultat: AUS")),
             L.t("🧹 KI-Notizen entfernen"),
             "🧑‍🏫 " + (strictCoach ? L.t("Buddy: streng (mit Zeigestock)") : L.t("Buddy: freundlich")),
-            "🖍 " + (prefs.getBoolean("sketch", true) ? L.t("Buddy zeichnet mit: AN") : L.t("Buddy zeichnet mit: AUS")),
+            "🖍 " + (prefs.getBoolean("sketch", false) ? L.t("Buddy zeichnet mit: AN") : L.t("Buddy zeichnet mit: AUS")),
+            "😀 " + (prefs.getBoolean("autoSticker", true) ? L.t("Buddy setzt Sticker: AN") : L.t("Buddy setzt Sticker: AUS")),
+            "• " + (prefs.getBoolean("autoBullets", true) ? L.t("Buddy setzt Aufzählungspunkte: AN") : L.t("Buddy setzt Aufzählungspunkte: AUS")),
         };
         new AlertDialog.Builder(this).setTitle(L.t("✨ KI auf dem Board")).setItems(items, (d, i) -> {
             switch (i) {
@@ -2817,9 +3047,16 @@ public class BoardActivity extends Activity {
                     Toast.makeText(this, !strictCoach ? L.t("Buddy ist jetzt streng 🧐") : L.t("Buddy ist jetzt freundlich 😊"), Toast.LENGTH_SHORT).show();
                     break;
                 case 12: {
-                    boolean on = !prefs.getBoolean("sketch", true);
+                    boolean on = !prefs.getBoolean("sketch", false);
                     prefs.edit().putBoolean("sketch", on).apply();
                     Toast.makeText(this, on ? L.t("🖍 Auf dem Buchfoto markieren, kurz warten – Buddy zeichnet mit") : L.t("Buddy zeichnet nicht mehr mit"), Toast.LENGTH_LONG).show();
+                    break;
+                }
+                case 13: case 14: {
+                    String k = i == 13 ? "autoSticker" : "autoBullets";
+                    boolean on = !prefs.getBoolean(k, true);
+                    prefs.edit().putBoolean(k, on).apply();
+                    Toast.makeText(this, (i == 13 ? L.t("Sticker ") : L.t("Aufzählungspunkte ")) + (on ? L.t("an") : L.t("aus")), Toast.LENGTH_SHORT).show();
                     break;
                 }
                 case 9:
@@ -3668,7 +3905,7 @@ public class BoardActivity extends Activity {
     }
 
     private void sketchArm(Stroke s) {
-        if (!prefs.getBoolean("sketch", true) || s.image != null || s.eraser || s.n < 6) return;
+        if (!prefs.getBoolean("sketch", false) || s.image != null || s.eraser || s.n < 6) return;
         if (snake != null && snake.running()) return;
         if (photoUnder(box(s)) == null) { marks.clear(); return; }
         marks.add(s);
@@ -4741,7 +4978,42 @@ public class BoardActivity extends Activity {
 
     private boolean paperOn() { return prefs.getBoolean("paper11", false); }
 
-    private String paperLabel() { return paperOn() ? L.t("▦ 1:1 AN") : L.t("▦ 1:1"); }
+    private String paperLabel() { return "1:1"; }
+
+    private static final int BRONZE = 0xFFB0793F, BRONZE_DARK = 0xFF7C5228;
+
+    /** ▦ 1:1 as a round bronze button floating over the board: filled = real size + zoom locked. */
+    private TextView paperFab() {
+        TextView b = new TextView(this);
+        b.setText(paperLabel());
+        b.setGravity(Gravity.CENTER);
+        b.setTextSize(17);
+        b.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        b.setElevation(dp(10));
+        b.setOnClickListener(v -> paperToggle());
+        b.setOnLongClickListener(v -> { paperCalibrate(); return true; });
+        paintPaperFab(b);
+        return b;
+    }
+
+    private void paintPaperFab(TextView b) {
+        boolean on = paperOn();
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            on ? new int[]{0xFFD39A5C, BRONZE, BRONZE_DARK} : new int[]{0xFFFFFFFF, 0xFFF6EEE4});
+        g.setShape(GradientDrawable.OVAL);
+        g.setStroke(dp(on ? 2 : 3), on ? 0xFFF3D2A6 : BRONZE);
+        b.setBackground(g);
+        b.setTextColor(on ? 0xFFFFFFFF : BRONZE_DARK);
+    }
+
+    /** Small grey category name before a group of chips. */
+    private void group(LinearLayout chips, String name, boolean first) {
+        TextView t = mono(9, ink3);
+        t.setText((first ? "" : "│  ") + name);
+        t.setLetterSpacing(0.18f);
+        t.setPadding(dp(first ? 2 : 10), 0, dp(4), 0);
+        chips.addView(t);
+    }
 
     /** One 5 mm box in screen pixels at zoom 1 (from the display's real density, times your calibration). */
     float[] paperCell() {
@@ -4761,7 +5033,7 @@ public class BoardActivity extends Activity {
             board.update();
         }
         headZoom = 0;
-        paperChip.setText(paperLabel());
+        paintPaperFab(paperChip);
         board.invalidate();
         Toast.makeText(this, on ? L.t("Kariert 5 mm in echter Grösse · Zoom gesperrt · lange drücken = mit Lineal abgleichen")
             : L.t("Zoom wieder frei"), Toast.LENGTH_SHORT).show();
