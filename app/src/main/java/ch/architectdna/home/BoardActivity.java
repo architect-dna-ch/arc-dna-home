@@ -2816,6 +2816,13 @@ public class BoardActivity extends Activity {
                     float f = paperOn() ? 1f : Math.max(0.2f, Math.min(6f, zoom * dist / lastDist)) / zoom;   // ▦ 1:1: pan only
                     tx = mx - (lastMx - tx) * f;
                     ty = my - (lastMy - ty) * f;
+                    if (paperOn()) {
+                        // 1:1 is zoomed in, so a plain pan crawls: slow moves stay exact, quick swipes travel up to 4×
+                        float dx = mx - lastMx, dy = my - lastMy;
+                        float gain = Math.min(3f, (float) Math.hypot(dx, dy) / dp(5));
+                        tx += dx * gain;
+                        ty += dy * gain;
+                    }
                     zoom *= f;
                     lastMx = mx;
                     lastMy = my;
