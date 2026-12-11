@@ -172,11 +172,16 @@ public class BoardActivity extends Activity {
             top.addView(heading, new LinearLayout.LayoutParams(-2, -2));
             top.addView(chipScroll, new LinearLayout.LayoutParams(0, -2, 1f));
         } else {
-            top.setOrientation(LinearLayout.VERTICAL);
-            top.setGravity(Gravity.START);
-            top.addView(heading, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
-            cl.setMargins(0, dp(8), 0, 0);
+            // split screen / narrow: one slim row – short title, chips scroll beside it
+            labelRow.setVisibility(View.GONE);
+            title.setTextSize(17);
+            title.setSingleLine(true);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            title.setMaxWidth(dp(130));
+            top.setPadding(dp(12), dp(6), dp(6), dp(6));
+            top.addView(heading, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f);
+            cl.setMargins(dp(8), 0, 0, 0);
             top.addView(chipScroll, cl);
         }
         // grouped by what they do: board · insert · learn · view · play
@@ -198,6 +203,7 @@ public class BoardActivity extends Activity {
         chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
         group(chips, L.t("LERNEN"), false);
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
+        chips.addView(chip(L.t("✳ CLAUDE"), v -> share("com.anthropic.claude")));
         abrufChip = chip(L.t("🧠 ABRUF"), v -> abrufBounce());
         abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
         chips.addView(abrufChip);
@@ -272,6 +278,8 @@ public class BoardActivity extends Activity {
             bar.removeViewAt(bar.getChildCount() - 1);      // the divider
         }
         LinearLayout row2 = tools;
+        boolean narrowBar = row2 != bar;
+        if (narrowBar) bar.addView(divider());
         for (float w : widths) {
             TextView t = chipView(w == 2 ? "·" : w == 4 ? "•" : w == 9 ? "●" : "⬤");
             t.setTag(w);
@@ -280,17 +288,17 @@ public class BoardActivity extends Activity {
                 paintTools();
             });
             widthChips.add(t);
-            row2.addView(t);
+            bar.addView(t);                                  // sizes sit with the colours (what the pen looks like)
         }
         if (row2 == bar) bar.addView(divider());
-        markerChip = chipView(L.t("🖍 MARKER"));
+        markerChip = chipView(narrowBar ? "🖍" : L.t("🖍 MARKER"));
         markerChip.setOnClickListener(v -> {
             marker = !marker;
             if (marker) { eraser = false; if (lasso) { lasso = false; clearSel(); } }
             paintTools();
         });
         row2.addView(markerChip);
-        eraserChip = chipView(L.t("RADIERER"));
+        eraserChip = chipView(narrowBar ? "⌫" : L.t("RADIERER"));
         eraserChip.setOnClickListener(v -> {
             eraser = !eraser;
             if (eraser) marker = false;
@@ -304,7 +312,7 @@ public class BoardActivity extends Activity {
             return true;
         });
         row2.addView(eraserChip);
-        lassoChip = chipView(L.t("⬚ LASSO"));
+        lassoChip = chipView(narrowBar ? "⬚" : L.t("⬚ LASSO"));
         lassoChip.setOnClickListener(v -> {
             lasso = !lasso;
             if (lasso) { eraser = false; marker = false; Toast.makeText(this, L.t("Einkreisen → ziehen = verschieben · Ecke ⤡ = kleiner / grösser"), Toast.LENGTH_SHORT).show(); }
@@ -312,7 +320,7 @@ public class BoardActivity extends Activity {
             paintTools();
         });
         row2.addView(lassoChip);
-        snapChip = chipView("◯ GLATT");
+        snapChip = chipView(narrowBar ? "◯" : "◯ GLATT");
         snapChip.setOnClickListener(v -> {
             snap = !snap;
             paintTools();
@@ -356,6 +364,7 @@ public class BoardActivity extends Activity {
         bottom.setPadding(dp(10), 0, dp(10), dp(14));
         bottom.addView(hs);
         ui.addView(bottom);
+        bottomBar = bottom;
 
         // Split screen: a Word file on the left, the board on the right (the divider drags).
         LinearLayout split = new LinearLayout(this);
@@ -2164,7 +2173,10 @@ public class BoardActivity extends Activity {
     }
 
     /** The board as a PNG (strokes only, on the board's colour), via the share sheet. */
-    private void share() {
+    private void share() { share(null); }
+
+    /** Board as a picture; with pkg (e.g. the Claude app) it goes straight there with a short request. */
+    private void share(String pkg) {
         save();
         float[] b = board.bounds();
         if (b == null) {
@@ -2202,6 +2214,16 @@ public class BoardActivity extends Activity {
             }
             Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
                 .putExtra(Intent.EXTRA_SUBJECT, title.getText().toString()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (pkg != null) {
+                send.putExtra(Intent.EXTRA_TEXT, L.t("Korrigiere mein Board (Schweizer BM). Nenne nur echte Fehler, je mit Korrektur und kurzem Warum."));
+                send.setPackage(pkg);
+                send.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_NEW_TASK);   // opens beside the board in split screen
+                try { startActivity(send); return; }
+                catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(this, L.t("Claude-App nicht installiert – normal teilen"), Toast.LENGTH_SHORT).show();
+                    send.setPackage(null);
+                }
+            }
             startActivity(Intent.createChooser(send, title.getText()));
         } catch (Exception e) {
             Toast.makeText(this, L.t("Teilen ging nicht: ") + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -3832,6 +3854,7 @@ public class BoardActivity extends Activity {
     private Stroke lassoPath;
     private final List<Stroke> sel = new ArrayList<>();
     private LinearLayout selBar;
+    private View bottomBar;
 
     private RectF selBounds() {
         RectF b = null;
@@ -3855,7 +3878,12 @@ public class BoardActivity extends Activity {
         if (sel.isEmpty()) { hideSelBar(); return; }
         if (selBar == null) {
             selBar = new LinearLayout(this);
-            selBar.setGravity(Gravity.CENTER);
+            selBar.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout selChips = new LinearLayout(this);          // the actions scroll sideways; ✕ always stays visible
+            selChips.setGravity(Gravity.CENTER_VERTICAL);
+            HorizontalScrollView selScroll = new HorizontalScrollView(this);
+            selScroll.setHorizontalScrollBarEnabled(false);
+            selScroll.addView(selChips);
             selBar.setPadding(dp(8), dp(6), dp(8), dp(6));
             GradientDrawable g = new GradientDrawable();
             g.setColor(card);
@@ -3863,24 +3891,30 @@ public class BoardActivity extends Activity {
             g.setCornerRadius(dp(24));
             selBar.setBackground(g);
             selBar.setElevation(dp(6));
-            selBar.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
-            selBar.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
-            selBar.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
-            selBar.addView(chip(L.t("▦ ORDNEN"), v -> selArrange()));
-            selBar.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
-            selBar.addView(chip(L.t("✒ SCHÖN"), v -> selBeautify()));
-            selBar.addView(chip(L.t("🧠 ABRUF"), v -> { List<Stroke> l = new ArrayList<>(); for (Stroke o : strokes) if (sel.contains(o) && o.image == null) l.add(o); abruf(l); }));
-            selBar.addView(chip(L.t("✨ PRÜFEN"), v -> {
+            selChips.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
+            selChips.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
+            selChips.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
+            selChips.addView(chip(L.t("▦ ORDNEN"), v -> selArrange()));
+            selChips.addView(chip(L.t("⬜ PAPIER"), v -> selPaper()));
+            selChips.addView(chip(L.t("✒ SCHÖN"), v -> selBeautify()));
+            selChips.addView(chip(L.t("🧠 ABRUF"), v -> { List<Stroke> l = new ArrayList<>(); for (Stroke o : strokes) if (sel.contains(o) && o.image == null) l.add(o); abruf(l); }));
+            selChips.addView(chip(L.t("✨ PRÜFEN"), v -> {
                 List<Stroke> l = new ArrayList<>();
                 for (Stroke o : sel) if (!o.eraser) l.add(o);
                 clearSel();
                 aiRunOn("pruefen", l, null);
             }));
+            boolean narrowSel = getResources().getConfiguration().screenWidthDp < 760;
+            selBar.addView(selScroll, narrowSel ? new LinearLayout.LayoutParams(0, -2, 1f) : new LinearLayout.LayoutParams(-2, -2));
             selBar.addView(chip("✕", v -> clearSel()));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.setMargins(dp(14), dp(150), dp(14), 0);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(narrowSel ? -1 : -2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             ((FrameLayout) board.getParent()).addView(selBar, lp);
         }
+        // just above the pen toolbar, so it never covers what you circled near the top
+        FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) selBar.getLayoutParams();
+        int bh = bottomBar != null && bottomBar.getHeight() > 0 ? bottomBar.getHeight() : dp(90);
+        slp.setMargins(dp(10), 0, dp(10), bh + dp(8));
+        selBar.setLayoutParams(slp);
         selBar.setVisibility(View.VISIBLE);
         selBar.bringToFront();
     }
