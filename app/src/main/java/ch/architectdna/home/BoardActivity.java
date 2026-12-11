@@ -2449,8 +2449,10 @@ public class BoardActivity extends Activity {
             clusters.clear();
             float gap = dp(56);
             List<float[]> boxes = new ArrayList<>();          // l, t, r, b, count
+            List<float[]> walls = new ArrayList<>();          // wavy dividing lines: l, t, r, b, vertical?1:0
             for (Stroke st : strokes) {
                 if (st.eraser || st.n < 3) continue;
+                if (st.image == null) { float[] w = waveWall(st); if (w != null) { walls.add(w); continue; } }
                 float l, t, r, b;
                 if (st.image != null) {
                     l = st.pts[0];
@@ -2476,7 +2478,7 @@ public class BoardActivity extends Activity {
                 for (int i = 0; i < boxes.size() && !merged; i++) {
                     for (int j = i + 1; j < boxes.size(); j++) {
                         float[] a = boxes.get(i), b = boxes.get(j);
-                        if (a[0] - gap < b[2] && b[0] - gap < a[2] && a[1] - gap < b[3] && b[1] - gap < a[3]) {
+                        if (a[0] - gap < b[2] && b[0] - gap < a[2] && a[1] - gap < b[3] && b[1] - gap < a[3] && !walled(walls, a, b)) {
                             a[0] = Math.min(a[0], b[0]);
                             a[1] = Math.min(a[1], b[1]);
                             a[2] = Math.max(a[2], b[2]);
@@ -2492,6 +2494,47 @@ public class BoardActivity extends Activity {
             for (float[] b : boxes) if (b[4] >= 3) clusters.add(b);       // a lone dot isn't an exercise
             // Reading order: top to bottom, then left to right.
             clusters.sort((a, b) -> Math.abs(a[1] - b[1]) > dp(80) ? Float.compare(a[1], b[1]) : Float.compare(a[0], b[0]));
+        }
+
+        /** A long, thin, wavy line = "keep these apart". Straight lines (T-accounts, underlines) don't count. */
+        private float[] waveWall(Stroke st) {
+            float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE, len = 0;
+            for (int k = 0; k + 1 < st.n; k += 3) {
+                l = Math.min(l, st.pts[k]); r = Math.max(r, st.pts[k]);
+                t = Math.min(t, st.pts[k + 1]); b = Math.max(b, st.pts[k + 1]);
+                if (k >= 3) len += Math.hypot(st.pts[k] - st.pts[k - 3], st.pts[k + 1] - st.pts[k - 2]);
+            }
+            float w = r - l, h = b - t, lng = Math.max(w, h), shrt = Math.min(w, h);
+            if (lng < dp(160) || shrt > 0.35f * lng) return null;
+            boolean vert = h > w;
+            // count back-and-forth swings across the line's direction (with a little dead band)
+            int swings = 0, dir = 0;
+            float ref = vert ? st.pts[0] : st.pts[1], dead = dp(5);
+            for (int k = 3; k + 1 < st.n; k += 3) {
+                float v = vert ? st.pts[k] : st.pts[k + 1];
+                if (v > ref + dead) { if (dir < 0) swings++; dir = 1; ref = v; }
+                else if (v < ref - dead) { if (dir > 0) swings++; dir = -1; ref = v; }
+                else if ((dir > 0 && v > ref) || (dir < 0 && v < ref)) ref = v;
+            }
+            if (swings < 2 && len < 1.25f * lng) return null;
+            return new float[]{l, t, r, b, vert ? 1 : 0};
+        }
+
+        /** True when a wavy wall runs between the two boxes. */
+        private boolean walled(List<float[]> walls, float[] a, float[] b) {
+            for (float[] w : walls) {
+                float slack = dp(30);
+                if (w[4] == 1) {
+                    float x = (w[0] + w[2]) / 2;
+                    boolean across = ((a[0] + a[2]) / 2 < x) != ((b[0] + b[2]) / 2 < x);
+                    if (across && w[1] - slack < Math.max(a[3], b[3]) && w[3] + slack > Math.min(a[1], b[1])) return true;
+                } else {
+                    float y = (w[1] + w[3]) / 2;
+                    boolean across = ((a[1] + a[3]) / 2 < y) != ((b[1] + b[3]) / 2 < y);
+                    if (across && w[0] - slack < Math.max(a[2], b[2]) && w[2] + slack > Math.min(a[0], b[0])) return true;
+                }
+            }
+            return false;
         }
 
         void drawClouds(Canvas c, float z) {
