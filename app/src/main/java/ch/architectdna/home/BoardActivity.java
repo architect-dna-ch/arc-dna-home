@@ -910,24 +910,53 @@ public class BoardActivity extends Activity {
             List<Stroke> byX = new ArrayList<>(line);
             java.util.Collections.sort(byX, (a, b) -> Float.compare(box(a).left, box(b).left));
             java.util.IdentityHashMap<Stroke, Float> shift = new java.util.IdentityHashMap<>();
-            float right = -Float.MAX_VALUE, extra = 0;
+            java.util.IdentityHashMap<Stroke, Integer> word = new java.util.IdentityHashMap<>();
+            float right = -Float.MAX_VALUE, extra = 0; int wi = 0;
             for (Stroke o : byX) {
                 RectF q = box(o);
-                if (right > -Float.MAX_VALUE && q.left - right > 0.55f * h) extra += 0.75f * h - (q.left - right);   // even word gaps
+                if (right > -Float.MAX_VALUE && q.left - right > 0.55f * h) { extra += 0.75f * h - (q.left - right); wi++; }   // even word gaps
                 shift.put(o, extra);
+                word.put(o, wi);
                 right = Math.max(right, q.right);
+            }
+            // straightened copy of every stroke (relative to the baseline's left end)
+            java.util.IdentityHashMap<Stroke, float[]> rot = new java.util.IdentityHashMap<>();
+            for (Stroke o : line) {
+                float[] r = new float[o.n];
+                for (int q = 0; q + 1 < o.n; q += 3) {
+                    float x = o.pts[q] - ox, y = o.pts[q + 1] - oy;
+                    r[q] = x * cos - y * sin; r[q + 1] = x * sin + y * cos;
+                }
+                rot.put(o, r);
+            }
+            // each word sits on the same baseline: its own baseline = median bottom of its normal letters
+            float[] wbase = new float[wi + 1];
+            for (int w = 0; w <= wi; w++) {
+                List<Float> bots = new ArrayList<>(), ys = new ArrayList<>();
+                for (Stroke o : line) {
+                    if (word.get(o) != w) continue;
+                    float[] r = rot.get(o);
+                    float t0 = Float.MAX_VALUE, b0 = -Float.MAX_VALUE;
+                    for (int q = 0; q + 1 < o.n; q += 3) { t0 = Math.min(t0, r[q + 1]); b0 = Math.max(b0, r[q + 1]); ys.add(r[q + 1]); }
+                    float sh0 = b0 - t0;
+                    if (sh0 >= 0.4f * h && sh0 <= 1.4f * h) bots.add(b0);
+                }
+                List<Float> src = bots.isEmpty() ? ys : bots;
+                if (src.isEmpty()) continue;
+                java.util.Collections.sort(src);
+                wbase[w] = bots.isEmpty() ? src.get(Math.min(src.size() - 1, (int) (src.size() * 0.8f))) : src.get(src.size() / 2);
+                if (Math.abs(wbase[w]) > 1.5f * h) wbase[w] = 0;    // something odd: leave that word on the fitted line
             }
             baseY += li == 0 ? lt * 1.15f : Math.max(prevT, lt) * 2.1f;
             prevT = lt;
             float ny = baseY;
             for (Stroke o : line) {
                 float[] t = java.util.Arrays.copyOf(o.pts, o.pts.length);
-                float sh = shift.get(o);
+                float sh = shift.get(o), wb = wbase[word.get(o)];
+                float[] r = rot.get(o);
                 for (int q = 0; q + 1 < o.n; q += 3) {
-                    float x = o.pts[q] - ox, y = o.pts[q + 1] - oy;
-                    float rx = x * cos - y * sin, ry = x * sin + y * cos;   // straighten
-                    t[q] = left + (rx + sh) * k;
-                    t[q + 1] = ny + ry * k;
+                    t[q] = left + (r[q] + sh) * k;
+                    t[q + 1] = ny + (r[q + 1] - wb) * k;
                 }
                 smoothPts(t, o.n);
                 target.put(o, t);
