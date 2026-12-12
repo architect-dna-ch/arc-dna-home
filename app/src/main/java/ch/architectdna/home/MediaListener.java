@@ -65,6 +65,7 @@ public class MediaListener extends NotificationListenerService {
 
     @Override
     public void onListenerConnected() {
+        NoteDock.show(this);                   // ✎ quick-note tab on the screen edge
         try {
             android.content.IntentFilter vf = new android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION");
             if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(volume, vf, RECEIVER_EXPORTED);

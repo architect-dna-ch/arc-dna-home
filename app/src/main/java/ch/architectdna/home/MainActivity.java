@@ -6489,6 +6489,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
     @Override
     protected void onResume() {
         super.onResume();
+        NoteDock.show(this);
         checkUnlocks();                      // games and scenes add friendship too
         registerReceiver(lowWatch, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         handler.removeCallbacks(friendTick);

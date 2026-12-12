@@ -37,6 +37,7 @@ final class L {
     }
 
     private static final String[] DATA = {
+        "✎ NOTIZ\u0002✎ NOTE\u0001→ BOARD\u0002→ BOARD\u0001✎ Notiz aufs Board gelegt\u0002✎ Note placed on the board\u0001",
         "🎨 Farbe\u0002🎨 Colour\u0001",
         "📐 GEO\u0002📐 GEO\u0001📏 Lineal\u0002📏 Ruler\u0001📐 Geodreieck\u0002📐 Set square\u0001🧭 Zirkel\u0002🧭 Compass\u0001✕ Weg damit\u0002✕ Put away\u0001🧭 Nadel hinziehen · Stift ansetzen = Radius · rundherum zeichnen\u0002🧭 Drag the needle · pen down = radius · draw around\u0001Finger schiebt · zwei Finger drehen · Stift an der Kante = gerade Linie\u0002Finger moves · two fingers turn · pen at the edge = straight line\u0001Nadel – ziehen · Stift: Abstand = Radius\u0002Needle – drag · pen: distance = radius\u0001",
         "Korrigiere mein Board (Schweizer BM). Nenne nur echte Fehler, je mit Korrektur und kurzem Warum.\u0002Correct my board (Swiss BM). Only real mistakes, each with the fix and a short why.\u0001Claude-App nicht installiert – normal teilen\u0002Claude app not installed – sharing normally\u0001",

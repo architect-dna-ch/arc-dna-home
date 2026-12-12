@@ -62,6 +62,7 @@ public class HubActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NoteDock.show(this);
         root.postDelayed(this::celebrateIfSeen, 700);
         updater.check(false);
     }

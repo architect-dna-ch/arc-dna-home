@@ -482,6 +482,7 @@ public class BoardActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NoteDock.show(this);
         if (cam != null) cam.start();
     }
 
@@ -5012,9 +5013,46 @@ public class BoardActivity extends Activity {
         takeShared(intent);
     }
 
+    /** ✎ A note from the edge tab: its lines land in the middle of what you see, at the board's zoom. */
+    private void takeQuickNote() {
+        org.json.JSONObject doc = NoteDock.read(this, NoteDock.SEND);
+        new java.io.File(getFilesDir(), NoteDock.SEND).delete();
+        if (doc == null || board.getWidth() == 0) return;
+        org.json.JSONArray a = doc.optJSONArray("lines");
+        if (a == null || a.length() == 0) return;
+        float pw = (float) doc.optDouble("w", 400), ph = (float) doc.optDouble("h", 400);
+        float[] c = {board.getWidth() / 2f, board.getHeight() / 2f};
+        board.inverse.mapPoints(c);
+        float z = board.zoom;
+        int added = 0;
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            org.json.JSONArray pts = o == null ? null : o.optJSONArray("p");
+            if (pts == null || pts.length() < 3) continue;
+            Stroke st = new Stroke();
+            st.colour = o.optInt("c", ink);
+            if ((st.colour & 0xFFFFFF) == 0x1A1A1A) st.colour = ink;       // black ink follows the board's light/dark
+            st.width = (float) o.optDouble("w", dp(2.6f)) / z;
+            for (int k = 0; k + 2 < pts.length(); k += 3)
+                st.add(c[0] + ((float) pts.optDouble(k) - pw / 2) / z, c[1] + ((float) pts.optDouble(k + 1) - ph / 2) / z, (float) pts.optDouble(k + 2));
+            strokes.add(st);
+            added++;
+        }
+        if (added == 0) return;
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("✎ Notiz aufs Board gelegt"), Toast.LENGTH_SHORT).show();
+    }
+
     /** A picture shared to the whiteboard (Teilen → Dr. Overloaded). */
     private void takeShared(Intent i) {
         if (i == null) return;
+        if (NoteDock.ACTION_QUICK.equals(i.getAction())) {
+            i.setAction(Intent.ACTION_MAIN);
+            board.post(this::takeQuickNote);
+            return;
+        }
         String type = String.valueOf(i.getType());
         boolean word = type.contains("wordprocessingml") || type.contains("msword");
         if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
