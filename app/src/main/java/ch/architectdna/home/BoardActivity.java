@@ -127,6 +127,8 @@ public class BoardActivity extends Activity {
             @Override public void ended(int caught, int best) { board.post(() -> snakeOver(caught, best)); }
         });
         root.addView(snake, new FrameLayout.LayoutParams(-1, -1));
+        geo = new DrawTools(this, paperCell()[0] / 5f, ink, BRONZE);          // 📏 📐 🧭 lying on the board
+        root.addView(geo, new FrameLayout.LayoutParams(-1, -1));
         battleRoot = root;
         root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
 
@@ -327,6 +329,15 @@ public class BoardActivity extends Activity {
             Toast.makeText(this, snap ? L.t("Formen werden geglättet") : L.t("Formen-Glätten aus"), Toast.LENGTH_SHORT).show();
         });
         row2.addView(snapChip);
+        geoChip = chipView(narrowBar ? "📐" : L.t("📐 GEO"));
+        geoChip.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setItems(new String[]{L.t("📏 Lineal"), L.t("📐 Geodreieck"), L.t("🧭 Zirkel"), L.t("✕ Weg damit")}, (d, w) -> {
+                geo.setMode(w == 0 ? DrawTools.RULER : w == 1 ? DrawTools.SET_SQUARE : w == 2 ? DrawTools.COMPASS : DrawTools.OFF);
+                if (w < 3) Toast.makeText(this, w == 2 ? L.t("🧭 Nadel hinziehen · Stift ansetzen = Radius · rundherum zeichnen")
+                    : L.t("Finger schiebt · zwei Finger drehen · Stift an der Kante = gerade Linie"), Toast.LENGTH_LONG).show();
+                paintTools();
+            }).show());
+        row2.addView(geoChip);
         TextView undo = chipView("↶");
         undo.setOnClickListener(v -> doUndo());
         row2.addView(undo);
@@ -883,17 +894,49 @@ public class BoardActivity extends Activity {
 
     /* ---------- ✒ SCHÖN: your own handwriting, tidied – straight lines, one letter size, even spacing ---------- */
 
-    private void selBeautify() {
-        List<Stroke> ink = new ArrayList<>();
-        for (Stroke o : sel) if (o.image == null && !o.eraser && o.n >= 3 && !isAi(o)) ink.add(o);
-        if (ink.isEmpty()) { Toast.makeText(this, L.t("Keine Handschrift ausgewählt"), Toast.LENGTH_SHORT).show(); return; }
+    /** Separate pieces of writing: table cells, columns, notes far apart. Lines (rules) between them keep them apart. */
+    private List<List<Stroke>> textBlocks(List<Stroke> text, List<Stroke> rules, float T) {
+        List<RectF> bx = new ArrayList<>();
+        List<List<Stroke>> bs = new ArrayList<>();
+        for (Stroke o : text) { bx.add(new RectF(box(o))); List<Stroke> l = new ArrayList<>(); l.add(o); bs.add(l); }
+        List<RectF> rb = new ArrayList<>();
+        for (Stroke o : rules) rb.add(box(o));
+        float gx = 1.3f * T, gy = 0.8f * T;
+        boolean merged = true;
+        while (merged) {
+            merged = false;
+            outer:
+            for (int i = 0; i < bx.size(); i++) for (int j = i + 1; j < bx.size(); j++) {
+                RectF a = bx.get(i), b = bx.get(j);
+                if (!(a.left - gx < b.right && b.left - gx < a.right && a.top - gy < b.bottom && b.top - gy < a.bottom)) continue;
+                boolean cut = false;
+                for (RectF r : rb) {
+                    if (r.height() > r.width()) {
+                        float x = r.centerX();
+                        if ((a.centerX() < x) != (b.centerX() < x) && r.top < Math.max(a.bottom, b.bottom) && r.bottom > Math.min(a.top, b.top)) { cut = true; break; }
+                    } else {
+                        float y = r.centerY();
+                        if ((a.centerY() < y) != (b.centerY() < y) && r.left < Math.max(a.right, b.right) && r.right > Math.min(a.left, b.left)) { cut = true; break; }
+                    }
+                }
+                if (cut) continue;
+                a.union(b);
+                bs.get(i).addAll(bs.get(j));
+                bx.remove(j);
+                bs.remove(j);
+                merged = true;
+                break outer;
+            }
+        }
+        return bs;
+    }
+
+    /** One block: straight baselines, every word on its line, one letter size, even word gaps. */
+    private void tidyBlock(List<Stroke> ink, float T, java.util.IdentityHashMap<Stroke, float[]> target, java.util.IdentityHashMap<Stroke, Float> targetW) {
         List<List<Stroke>> lines = groupLines(ink);
-        float T = typicalH(ink);                                // one letter size for everything
-        float left = Float.MAX_VALUE, top = Float.MAX_VALUE;
-        for (Stroke o : ink) { RectF q = box(o); left = Math.min(left, q.left); top = Math.min(top, q.top); }
-        float baseY = top, prevT = 0;
-        java.util.IdentityHashMap<Stroke, float[]> target = new java.util.IdentityHashMap<>();
-        java.util.IdentityHashMap<Stroke, Float> targetW = new java.util.IdentityHashMap<>();
+        float left = Float.MAX_VALUE;
+        for (Stroke o : ink) left = Math.min(left, box(o).left);
+        float prevY = 0, prevT = 0;
         for (int li = 0; li < lines.size(); li++) {
             List<Stroke> line = lines.get(li);
             float h = typicalH(line);
@@ -956,9 +999,10 @@ public class BoardActivity extends Activity {
                 wbase[w] = bots.isEmpty() ? src.get(Math.min(src.size() - 1, (int) (src.size() * 0.8f))) : src.get(src.size() / 2);
                 if (Math.abs(wbase[w]) > 1.5f * h) wbase[w] = 0;    // something odd: leave that word on the fitted line
             }
-            baseY += li == 0 ? lt * 1.15f : Math.max(prevT, lt) * 2.1f;
+            // lines keep their place (tables, columns stay where they are); only too-tight lines are pushed apart
+            float ny = li == 0 ? oy : Math.max(oy, prevY + Math.max(prevT, lt) * 1.5f);
+            prevY = ny;
             prevT = lt;
-            float ny = baseY;
             for (Stroke o : line) {
                 float[] t = java.util.Arrays.copyOf(o.pts, o.pts.length);
                 float sh = shift.get(o), wb = wbase[word.get(o)];
@@ -972,6 +1016,24 @@ public class BoardActivity extends Activity {
                 targetW.put(o, o.width * (0.5f + 0.5f * k));
             }
         }
+    }
+
+    private void selBeautify() {
+        List<Stroke> ink = new ArrayList<>();
+        for (Stroke o : sel) if (o.image == null && !o.eraser && o.n >= 3 && !isAi(o)) ink.add(o);
+        if (ink.isEmpty()) { Toast.makeText(this, L.t("Keine Handschrift ausgewählt"), Toast.LENGTH_SHORT).show(); return; }
+        float T = typicalH(ink);                                // one letter size for everything
+        // long thin strokes (table lines, dividers, long arrows) stay exactly where they are
+        List<Stroke> rules = new ArrayList<>(), text = new ArrayList<>();
+        for (Stroke o : ink) {
+            RectF q = box(o);
+            float lng = Math.max(q.width(), q.height()), shrt = Math.min(q.width(), q.height());
+            if (lng > 5f * T && shrt < 0.45f * lng) rules.add(o); else text.add(o);
+        }
+        if (text.isEmpty()) { Toast.makeText(this, L.t("Keine Handschrift ausgewählt"), Toast.LENGTH_SHORT).show(); return; }
+        java.util.IdentityHashMap<Stroke, float[]> target = new java.util.IdentityHashMap<>();
+        java.util.IdentityHashMap<Stroke, Float> targetW = new java.util.IdentityHashMap<>();
+        for (List<Stroke> block : textBlocks(text, rules, T)) tidyBlock(block, T, target, targetW);
         Move m = new Move();
         List<float[]> from = new ArrayList<>();
         for (Stroke o : target.keySet()) { m.moved.add(o); m.old.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); m.oldW.add(o.width); from.add(java.util.Arrays.copyOf(o.pts, o.pts.length)); }
@@ -2257,6 +2319,7 @@ public class BoardActivity extends Activity {
         if (markerChip != null) styleChip(markerChip, marker);
         if (lassoChip != null) styleChip(lassoChip, lasso);
         if (snapChip != null) styleChip(snapChip, snap);
+        if (geoChip != null && geo != null) styleChip(geoChip, geo.mode() != DrawTools.OFF);
     }
 
     private void styleChip(TextView t, boolean on) {
@@ -2843,6 +2906,7 @@ public class BoardActivity extends Activity {
             if (placing != null) return placeTouch(e);
             if (e.getPointerCount() >= 2) {
                 // Two fingers: move and zoom; a line just started is dropped.
+                if (toolLine) { toolLine = false; geo.end(); }
                 if (current != null && !panning) {
                     current = null;
                     rebuild();
@@ -2885,6 +2949,7 @@ public class BoardActivity extends Activity {
                 removeCallbacks(pickUp);
                 postDelayed(pickUp, 450);
                 current = new Stroke();
+                toolLine = geo != null && !eraser && geo.begin(e.getX(), e.getY());   // along the ruler / on the compass circle
                 born.put(current, SystemClock.uptimeMillis());
                 current.colour = colour;
                 current.eraser = eraser;
@@ -2923,8 +2988,10 @@ public class BoardActivity extends Activity {
                     invalidate();
                     return true;
                 }
-                if (snap && !current.eraser) beautify(current);
-                boolean wasInk = !current.eraser;
+                boolean wasTool = toolLine;
+                if (toolLine) { toolLine = false; geo.end(); }
+                if (snap && !current.eraser && !wasTool) beautify(current);
+                boolean wasInk = !current.eraser && !wasTool;            // a ruler line is no gesture
                 strokes.add(current);
                 redo.clear();
                 cacheCanvas.save();
@@ -2943,6 +3010,7 @@ public class BoardActivity extends Activity {
                 if (wasInk && cleanPanel != null) { board.removeCallbacks(cleanRefresh); board.postDelayed(cleanRefresh, 1500); }
                 if (wasInk && !strokes.isEmpty()) { companionLast = strokes.get(strokes.size() - 1); board.removeCallbacks(companion); board.postDelayed(companion, 2200); }
             } else if (a == MotionEvent.ACTION_CANCEL) {
+                if (toolLine) { toolLine = false; geo.end(); }
                 current = null;
                 invalidate();
             }
@@ -3093,6 +3161,7 @@ public class BoardActivity extends Activity {
         }
 
         private void addPoint(float x, float y, float pressure, MotionEvent e) {
+            if (toolLine) { float[] q = geo.snap(x, y); x = q[0]; y = q[1]; }
             tmp[0] = x;
             tmp[1] = y;
             inverse.mapPoints(tmp);
@@ -3904,6 +3973,9 @@ public class BoardActivity extends Activity {
     private Stroke lassoPath;
     private final List<Stroke> sel = new ArrayList<>();
     private LinearLayout selBar;
+    private DrawTools geo;
+    private boolean toolLine;
+    private TextView geoChip;
     private View bottomBar;
 
     private RectF selBounds() {
