@@ -203,6 +203,7 @@ public class BoardActivity extends Activity {
         chips.addView(chip(L.t("+ PDF"), v -> pickPdf()));
         chips.addView(chip(L.t("📄 WORD"), v -> pickDoc()));
         chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
+        chips.addView(chip(L.t("✚ VORLAGE"), v -> templateMenu()));
         group(chips, L.t("LERNEN"), false);
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✳ CLAUDE"), v -> share("com.anthropic.claude")));
@@ -5011,6 +5012,77 @@ public class BoardActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         takeShared(intent);
+    }
+
+    /* ---------- ✚ VORLAGE: ready-made lines in your pen colour (cross, T-accounts, axes) ---------- */
+
+    private void templateMenu() {
+        new AlertDialog.Builder(this).setItems(new String[]{
+            L.t("✚ Vier Felder (Kreuz)"), L.t("✚ Vier Felder mit je einem T-Konto"), L.t("T  Ein T-Konto"),
+            L.t("T T  Zwei T-Konten nebeneinander"), L.t("↗ Koordinatensystem (1 cm)")}, (d, w) -> insertTemplate(w)).show();
+    }
+
+    private void insertTemplate(int kind) {
+        float W = board.getWidth(), H = board.getHeight();
+        if (W == 0) return;
+        float x0 = W * 0.1f, x1 = W * 0.9f, y0 = H * 0.2f, y1 = H * 0.8f, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        int col = colour;
+        float wd = dp(Math.max(3, width));
+        List<float[]> ls = new ArrayList<>();                         // screen lines x1, y1, x2, y2
+        switch (kind) {
+            case 0: ls.add(new float[]{x0, cy, x1, cy}); ls.add(new float[]{cx, y0, cx, y1}); break;
+            case 1: {
+                ls.add(new float[]{x0, cy, x1, cy}); ls.add(new float[]{cx, y0, cx, y1});
+                float qw = (x1 - x0) / 2, qh = (y1 - y0) / 2;
+                for (int q = 0; q < 4; q++) {
+                    float qx = x0 + (q % 2) * qw, qy = y0 + (q / 2) * qh;
+                    tAccount(ls, qx + qw * 0.18f, qy + qh * 0.28f, qx + qw * 0.82f, qy + qh * 0.92f);
+                }
+                break;
+            }
+            case 2: tAccount(ls, W * 0.25f, y0 + (y1 - y0) * 0.15f, W * 0.75f, y1); break;
+            case 3: {
+                float mid = cx, gap = (x1 - x0) * 0.06f;
+                tAccount(ls, x0, y0 + (y1 - y0) * 0.15f, mid - gap, y1);
+                tAccount(ls, mid + gap, y0 + (y1 - y0) * 0.15f, x1, y1);
+                break;
+            }
+            default: {
+                float cm = paperCell()[0] * 2 * board.zoom, tick = dp(6), ar = dp(12);
+                float ox = x0 + (x1 - x0) * 0.12f, oy = y1 - (y1 - y0) * 0.12f;
+                ls.add(new float[]{x0, oy, x1, oy}); ls.add(new float[]{ox, y1, ox, y0});
+                ls.add(new float[]{x1 - ar, oy - ar * 0.6f, x1, oy}); ls.add(new float[]{x1 - ar, oy + ar * 0.6f, x1, oy});
+                ls.add(new float[]{ox - ar * 0.6f, y0 + ar, ox, y0}); ls.add(new float[]{ox + ar * 0.6f, y0 + ar, ox, y0});
+                for (float x = ox + cm; x < x1 - ar * 1.5f; x += cm) ls.add(new float[]{x, oy - tick, x, oy + tick});
+                for (float x = ox - cm; x > x0 + tick; x -= cm) ls.add(new float[]{x, oy - tick, x, oy + tick});
+                for (float y = oy - cm; y > y0 + ar * 1.5f; y -= cm) ls.add(new float[]{ox - tick, y, ox + tick, y});
+                for (float y = oy + cm; y < y1 - tick; y += cm) ls.add(new float[]{ox - tick, y, ox + tick, y});
+            }
+        }
+        float[] pt = new float[2];
+        for (float[] l : ls) {
+            Stroke st = new Stroke();
+            st.colour = col;
+            st.width = wd / board.zoom;
+            for (int k = 0; k <= 8; k++) {
+                float f = k / 8f;
+                pt[0] = l[0] + (l[2] - l[0]) * f;
+                pt[1] = l[1] + (l[3] - l[1]) * f;
+                board.inverse.mapPoints(pt);
+                st.add(pt[0], pt[1], 0.5f);
+            }
+            strokes.add(st);
+        }
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("✚ Vorlage gelegt · ↶ nimmt sie Strich für Strich weg"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** T-account: top bar over the whole width, the middle line down. */
+    private static void tAccount(List<float[]> ls, float l, float t, float r, float b) {
+        ls.add(new float[]{l, t, r, t});
+        ls.add(new float[]{(l + r) / 2, t, (l + r) / 2, b});
     }
 
     /** ✎ A note from the edge tab: its lines land in the middle of what you see, at the board's zoom. */

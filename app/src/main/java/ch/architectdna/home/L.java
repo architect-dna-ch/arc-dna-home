@@ -37,6 +37,7 @@ final class L {
     }
 
     private static final String[] DATA = {
+        "✚ VORLAGE\u0002✚ TEMPLATE\u0001✚ Vier Felder (Kreuz)\u0002✚ Four fields (cross)\u0001✚ Vier Felder mit je einem T-Konto\u0002✚ Four fields, a T-account in each\u0001T  Ein T-Konto\u0002T  One T-account\u0001T T  Zwei T-Konten nebeneinander\u0002T T  Two T-accounts side by side\u0001↗ Koordinatensystem (1 cm)\u0002↗ Coordinate system (1 cm)\u0001✚ Vorlage gelegt · ↶ nimmt sie Strich für Strich weg\u0002✚ Template placed · ↶ removes it line by line\u0001",
         "✎ NOTIZ\u0002✎ NOTE\u0001→ BOARD\u0002→ BOARD\u0001✎ Notiz aufs Board gelegt\u0002✎ Note placed on the board\u0001",
         "🎨 Farbe\u0002🎨 Colour\u0001",
         "📐 GEO\u0002📐 GEO\u0001📏 Lineal\u0002📏 Ruler\u0001📐 Geodreieck\u0002📐 Set square\u0001🧭 Zirkel\u0002🧭 Compass\u0001✕ Weg damit\u0002✕ Put away\u0001🧭 Nadel hinziehen · Stift ansetzen = Radius · rundherum zeichnen\u0002🧭 Drag the needle · pen down = radius · draw around\u0001Finger schiebt · zwei Finger drehen · Stift an der Kante = gerade Linie\u0002Finger moves · two fingers turn · pen at the edge = straight line\u0001Nadel – ziehen · Stift: Abstand = Radius\u0002Needle – drag · pen: distance = radius\u0001",
