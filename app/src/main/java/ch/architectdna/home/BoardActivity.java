@@ -270,6 +270,19 @@ public class BoardActivity extends Activity {
             lp.setMargins(dp(2), 0, dp(2), 0);
             bar.addView(dot, lp);
         }
+        // 🎨 more colours: the last one you picked sits here as its own dot
+        View more = new View(this);
+        int lastPick = prefs.getInt("pickColour", 0xFF8D6E63);
+        more.setTag(lastPick);
+        colourDots.add(more);
+        more.setOnClickListener(v -> { colour = (Integer) more.getTag(); eraser = false; paintTools(); });
+        more.setOnLongClickListener(v -> { colourPicker(more); return true; });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        mlp.setMargins(dp(2), 0, dp(2), 0);
+        bar.addView(more, mlp);
+        TextView plus = chipView("🎨");
+        plus.setOnClickListener(v -> colourPicker(more));
+        bar.addView(plus);
         bar.addView(divider());
         float[] widths = {2, 4, 9, 18};
         // Narrow screen: colours on top, tools below, both inside the pill (nothing runs off the edge).
@@ -2320,6 +2333,42 @@ public class BoardActivity extends Activity {
         if (lassoChip != null) styleChip(lassoChip, lasso);
         if (snapChip != null) styleChip(snapChip, snap);
         if (geoChip != null && geo != null) styleChip(geoChip, geo.mode() != DrawTools.OFF);
+    }
+
+    /** 🎨 A full palette; the pick becomes the pen colour and stays on its own dot in the bar. */
+    private void colourPicker(View dot) {
+        int[] pal = {
+            0xFF000000, 0xFF424242, 0xFF757575, 0xFFBDBDBD, 0xFF5D4037, 0xFF8D6E63,
+            0xFFB71C1C, 0xFFE53935, 0xFFFF7043, 0xFFF29A1F, 0xFFFFB300, 0xFFFFEB3B,
+            0xFF827717, 0xFFC0CA33, 0xFF2BBF6A, 0xFF1B5E20, 0xFF00897B, 0xFF4DD0E1,
+            0xFF0277BD, 0xFF3C8DFF, 0xFF1A237E, 0xFF5E35B1, 0xFFA77BFF, 0xFF8E24AA,
+            0xFFD81B60, 0xFFF06292, 0xFFFFCDD2, 0xFFB0793F, 0xFF7C5228, 0xFFFFFFFF};
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(6);
+        g.setPadding(dp(16), dp(16), dp(16), dp(8));
+        AlertDialog[] dlg = new AlertDialog[1];
+        for (int c : pal) {
+            View sw = new View(this);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(c);
+            d.setStroke(dp(1), line);
+            sw.setBackground(d);
+            sw.setOnClickListener(v -> {
+                prefs.edit().putInt("pickColour", c).apply();
+                dot.setTag(c);
+                colour = c;
+                eraser = false;
+                paintTools();
+                if (dlg[0] != null) dlg[0].dismiss();
+            });
+            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+            lp.width = dp(40);
+            lp.height = dp(40);
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            g.addView(sw, lp);
+        }
+        dlg[0] = new AlertDialog.Builder(this).setTitle(L.t("🎨 Farbe")).setView(g).show();
     }
 
     private void styleChip(TextView t, boolean on) {

@@ -37,6 +37,7 @@ final class L {
     }
 
     private static final String[] DATA = {
+        "🎨 Farbe\u0002🎨 Colour\u0001",
         "📐 GEO\u0002📐 GEO\u0001📏 Lineal\u0002📏 Ruler\u0001📐 Geodreieck\u0002📐 Set square\u0001🧭 Zirkel\u0002🧭 Compass\u0001✕ Weg damit\u0002✕ Put away\u0001🧭 Nadel hinziehen · Stift ansetzen = Radius · rundherum zeichnen\u0002🧭 Drag the needle · pen down = radius · draw around\u0001Finger schiebt · zwei Finger drehen · Stift an der Kante = gerade Linie\u0002Finger moves · two fingers turn · pen at the edge = straight line\u0001Nadel – ziehen · Stift: Abstand = Radius\u0002Needle – drag · pen: distance = radius\u0001",
         "Korrigiere mein Board (Schweizer BM). Nenne nur echte Fehler, je mit Korrektur und kurzem Warum.\u0002Correct my board (Swiss BM). Only real mistakes, each with the fix and a short why.\u0001Claude-App nicht installiert – normal teilen\u0002Claude app not installed – sharing normally\u0001",
         "EINFÜGEN\u0002INSERT\u0001LERNEN\u0002LEARN\u0001ANSICHT\u0002VIEW\u0001SPIEL\u0002PLAY\u0001Buddy setzt Sticker: AN\u0002Buddy adds stickers: ON\u0001Buddy setzt Sticker: AUS\u0002Buddy adds stickers: OFF\u0001Buddy setzt Aufzählungspunkte: AN\u0002Buddy adds bullets: ON\u0001Buddy setzt Aufzählungspunkte: AUS\u0002Buddy adds bullets: OFF\u0001📄 Google-Scanner (Ränder zuschneiden)\u0002📄 Google scanner (crop edges)\u0001🫧 Live-Kamera-Blase\u0002🫧 Live camera bubble\u0001✒ SCHÖN\u0002✒ TIDY\u0001✍ SAUBER\u0002✍ CLEAN\u0001Sticker \u0002Stickers \u0001Aufzählungspunkte \u0002Bullets \u0001an\u0002on\u0001aus\u0002off\u0001",
