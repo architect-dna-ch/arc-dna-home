@@ -37,6 +37,7 @@ final class L {
     }
 
     private static final String[] DATA = {
+        "📋 TEXT\u0002📋 TEXT\u0001Text hier einfügen (lange drücken → Einfügen)\u0002Paste text here (long-press → Paste)\u0001📋 Text aufs Board\u0002📋 Text onto the board\u0001Aufs Board\u0002Onto the board\u0001📋 Text liegt auf dem Board · LASSO zum Verschieben\u0002📋 Text is on the board · LASSO to move it\u0001",
         "✚ VORLAGE\u0002✚ TEMPLATE\u0001✚ Vier Felder (Kreuz)\u0002✚ Four fields (cross)\u0001✚ Vier Felder mit je einem T-Konto\u0002✚ Four fields, a T-account in each\u0001T  Ein T-Konto\u0002T  One T-account\u0001T T  Zwei T-Konten nebeneinander\u0002T T  Two T-accounts side by side\u0001↗ Koordinatensystem (1 cm)\u0002↗ Coordinate system (1 cm)\u0001✚ Vorlage gelegt · ↶ nimmt sie Strich für Strich weg\u0002✚ Template placed · ↶ removes it line by line\u0001",
         "✎ NOTIZ\u0002✎ NOTE\u0001→ BOARD\u0002→ BOARD\u0001✎ Notiz aufs Board gelegt\u0002✎ Note placed on the board\u0001",
         "🎨 Farbe\u0002🎨 Colour\u0001",

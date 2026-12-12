@@ -129,6 +129,26 @@ public class BoardActivity extends Activity {
         root.addView(snake, new FrameLayout.LayoutParams(-1, -1));
         geo = new DrawTools(this, paperCell()[0] / 5f, ink, BRONZE);          // 📏 📐 🧭 lying on the board
         root.addView(geo, new FrameLayout.LayoutParams(-1, -1));
+        // drag text from the app beside the board (split screen) straight onto it
+        board.setOnDragListener((v, ev) -> {
+            switch (ev.getAction()) {
+                case android.view.DragEvent.ACTION_DRAG_STARTED:
+                    return ev.getClipDescription() != null && (ev.getClipDescription().hasMimeType("text/*")
+                        || ev.getClipDescription().hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN));
+                case android.view.DragEvent.ACTION_DROP: {
+                    android.content.ClipData cd = ev.getClipData();
+                    if (cd == null || cd.getItemCount() == 0) return false;
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < cd.getItemCount(); i++) {
+                        CharSequence t = cd.getItemAt(i).coerceToText(this);
+                        if (t != null) sb.append(i > 0 ? "\n" : "").append(t);
+                    }
+                    placeText(sb.toString(), ev.getX(), ev.getY());
+                    return true;
+                }
+                default: return true;
+            }
+        });
         battleRoot = root;
         root.addView(ui, new FrameLayout.LayoutParams(-1, -1));
 
@@ -204,6 +224,7 @@ public class BoardActivity extends Activity {
         chips.addView(chip(L.t("📄 WORD"), v -> pickDoc()));
         chips.addView(chip(L.t("😀 STICKER"), v -> stickerToggle()));
         chips.addView(chip(L.t("✚ VORLAGE"), v -> templateMenu()));
+        chips.addView(chip(L.t("📋 TEXT"), v -> pasteDialog()));
         group(chips, L.t("LERNEN"), false);
         chips.addView(chip(L.t("✨ KI"), v -> aiMenu()));
         chips.addView(chip(L.t("✳ CLAUDE"), v -> share("com.anthropic.claude")));
@@ -3634,6 +3655,10 @@ public class BoardActivity extends Activity {
 
     /** Text in a handwriting font, placed on the board as a picture (movable, croppable, not erased by the eraser). */
     private RectF writeHand(CharSequence text, float x, float y, float size, float maxW, int colour) {
+        return writeHand(text, x, y, size, maxW, colour, true);
+    }
+
+    private RectF writeHand(CharSequence text, float x, float y, float size, float maxW, int colour, boolean ai) {
         if (hand == null) {
             try { hand = android.graphics.Typeface.createFromAsset(getAssets(), "fonts/caveat.ttf"); }
             catch (RuntimeException e) { hand = android.graphics.Typeface.create("casual", android.graphics.Typeface.NORMAL); }
@@ -3651,11 +3676,11 @@ public class BoardActivity extends Activity {
         Bitmap bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         // The AI's own ink: a rainbow, so it never looks like anything you wrote yourself.
         float period = size * q * 7;
-        tp.setShader(new android.graphics.LinearGradient(0, 0, period, period * 0.35f,
+        if (ai) tp.setShader(new android.graphics.LinearGradient(0, 0, period, period * 0.35f,
             new int[]{0xFFE53935, 0xFFF57C00, 0xFFD4A300, 0xFF2E9E4F, 0xFF1E88E5, 0xFF7E57C2, 0xFFD81B60},
             null, android.graphics.Shader.TileMode.MIRROR));
         lay.draw(new Canvas(bm));
-        String name = "ai_" + Long.toString(System.currentTimeMillis(), 36) + "_" + (aiSeq++) + ".png";
+        String name = (ai ? "ai_" : "txt_") + Long.toString(System.currentTimeMillis(), 36) + "_" + (aiSeq++) + ".png";
         try (FileOutputStream out = new FileOutputStream(new File(pictureDir(), name))) {
             bm.compress(Bitmap.CompressFormat.PNG, 100, out);
         } catch (IOException ignored) { }
@@ -5012,6 +5037,42 @@ public class BoardActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         takeShared(intent);
+    }
+
+    /* ---------- 📋 TEXT: paste or drag text (e.g. from the Claude chat beside the board) ---------- */
+
+    private void pasteDialog() {
+        EditText et = new EditText(this);
+        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+        try {
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                if (t != null) et.setText(t);
+            }
+        } catch (RuntimeException ignored) { }
+        et.setHint(L.t("Text hier einfügen (lange drücken → Einfügen)"));
+        et.setMinLines(3);
+        et.setPadding(dp(18), dp(12), dp(18), dp(12));
+        new AlertDialog.Builder(this).setTitle(L.t("📋 Text aufs Board"))
+            .setView(et)
+            .setPositiveButton(L.t("Aufs Board"), (d, w) -> placeText(et.getText().toString(), board.getWidth() * 0.3f, board.getHeight() * 0.35f))
+            .setNegativeButton(L.t("Abbrechen"), null).show();
+    }
+
+    /** Text at a screen point, in your pen colour, in a handwriting font; a picture you can move with the lasso. */
+    private void placeText(String text, float sx, float sy) {
+        text = text == null ? "" : text.trim().replaceAll("[ \\t]+\n", "\n");
+        if (text.isEmpty()) return;
+        float[] pt = {sx, sy};
+        board.inverse.mapPoints(pt);
+        float z = board.zoom;
+        float size = dp(24) / z, maxW = Math.max(dp(200), board.getWidth() * 0.55f) / z;
+        int col = (colour & 0xFFFFFF) == (ink & 0xFFFFFF) ? ink : colour;
+        writeHand(text, pt[0], pt[1], size, maxW, col, false);
+        redo.clear();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("📋 Text liegt auf dem Board · LASSO zum Verschieben"), Toast.LENGTH_SHORT).show();
     }
 
     /* ---------- ✚ VORLAGE: ready-made lines in your pen colour (cross, T-accounts, axes) ---------- */
