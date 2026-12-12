@@ -106,6 +106,13 @@ public class BoardActivity extends Activity {
         ink2 = night ? 0xFFA5A5A0 : 0xFF5A5A58;
         ink3 = night ? 0xFF6F6E69 : 0xFF9A9A98;
         rust = night ? 0xFFD9472F : 0xFFB5271E;
+        if (!night && softNow()) {
+            // 🌙 SANFT: a warm, dimmed paper for late learning – still light, just not glaring
+            bg = 0xFFD8D0BF;
+            card = 0xFFE3DCCC;
+            line = 0xFFC2B8A3;
+            ink3 = 0xFF8A8270;
+        }
         colours = new int[]{ink, rust, 0xFFFFC400, 0xFF2BBF6A, 0xFF3C8DFF, 0xFFA77BFF, 0xFFF29A1F};
         colour = ink;
         getWindow().setStatusBarColor(bg);
@@ -240,6 +247,14 @@ public class BoardActivity extends Activity {
         });
         chips.addView(cloudChip);
         chips.addView(chip(L.t("☰ EBENEN"), v -> layersToggle()));
+        chips.addView(chip(softLabel(), v -> {
+            int m = (prefs.getInt("soft", 0) + 1) % 3;                    // aus → an → auto (20–7 Uhr)
+            prefs.edit().putInt("soft", m).apply();
+            save();
+            Toast.makeText(this, m == 0 ? L.t("🌙 Sanftes Papier aus") : m == 1 ? L.t("🌙 Sanftes Papier an")
+                : L.t("🌙 Sanftes Papier automatisch von 20 bis 7 Uhr"), Toast.LENGTH_SHORT).show();
+            recreate();
+        }));
         TextView cleanChip = chip(L.t("✍ SAUBER"), v -> cleanToggle());
         cleanChip.setOnLongClickListener(v -> { cleanLanguage(); return true; });
         chips.addView(cleanChip);
@@ -5073,6 +5088,19 @@ public class BoardActivity extends Activity {
         board.rebuild();
         save();
         Toast.makeText(this, L.t("📋 Text liegt auf dem Board · LASSO zum Verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean softNow() {
+        int m = prefs.getInt("soft", 0);
+        if (m == 1) return true;
+        if (m != 2) return false;
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h >= 20 || h < 7;
+    }
+
+    private String softLabel() {
+        int m = prefs.getInt("soft", 0);
+        return m == 0 ? L.t("🌙 SANFT") : m == 1 ? L.t("🌙 SANFT: AN") : L.t("🌙 SANFT: AUTO");
     }
 
     /* ---------- ✚ VORLAGE: ready-made lines in your pen colour (cross, T-accounts, axes) ---------- */
