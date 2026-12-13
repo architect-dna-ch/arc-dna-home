@@ -143,6 +143,7 @@ public class HubActivity extends Activity {
             {"🧾", "ARC Beleg", t("Scan receipts, monthly budget", "Belege scannen, Monatsbudget"), BelegActivity.class},
             {"🏎", "ARC Kart", t("CHF 300 electric go-kart build", "Elektro-Kart für CHF 300 bauen"), KartActivity.class},
             {"⇄", "ARC Life Quality", t("One question, Claude and Gemini side by side", "Eine Frage, Claude und Gemini nebeneinander"), LifeQualityActivity.class},
+            {"◎", "ARC Brake", t("60 seconds out of a thought spiral", "60 Sekunden raus aus der Gedankenspirale"), BrakeActivity.class},
             {"⌘", "ARC Code", t("The real code behind every tool", "Der echte Code hinter jedem Werkzeug"), CodeActivity.class},
             {"🍅", "ARC Ketchup", t("Lost in class? Photo of the board", "Im Unterricht verloren? Foto der Tafel"), KetchupActivity.class},
             {"📖", "ARC Wörter", t("Words from your reading that stay", "Wörter aus dem Buch, die bleiben"), WordsActivity.class},

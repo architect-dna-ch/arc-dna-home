@@ -490,6 +490,9 @@
 
         <activity android:name=".ScanActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity android:name=".KartActivity" android:exported="false" android:label="ARC Kart" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".BrakeActivity" android:exported="false" android:label="ARC Brake"
+            android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize"
+            android:taskAffinity="ch.architectdna.home.brake" />
         <activity android:name=".LifeQualityActivity" android:exported="false" android:label="ARC Life Quality"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:windowSoftInputMode="stateVisible|adjustResize"
             android:taskAffinity="ch.architectdna.home.lifequality" android:excludeFromRecents="true" />
@@ -1323,6 +1326,18 @@
             android:label="ARC Flexplan"
             android:roundIcon="@drawable/ic_line_plan"
             android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchBrake"
+            android:exported="true"
+            android:icon="@drawable/ic_line_brake"
+            android:label="ARC Brake"
+            android:roundIcon="@drawable/ic_line_brake"
+            android:targetActivity=".BrakeActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
