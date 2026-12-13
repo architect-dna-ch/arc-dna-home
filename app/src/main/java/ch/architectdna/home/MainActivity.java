@@ -1957,7 +1957,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             {"∑","ARC Math",MathActivity.class},{"🗝",L.t("Schatz"),TreasureActivity.class},
             {"🎞","ARC Gifs",GifActivity.class},{"🔊","ARC Remote",RemoteActivity.class},
             {"🌀","ARC Flow",FlowActivity.class},{"🛟",L.t("Rettungsboot"),ContinuityActivity.class},{"🏷","ARC Tag",TagActivity.class},{"🔍","ARC Lens",LensActivity.class},
-            {"🧭",L.t("Kompass"),KompassActivity.class},{"🌿",L.t("Gelassen"),CalmActivity.class},{"🤲","ARC Shukr",ShukrActivity.class},{"🧾","ARC Beleg",BelegActivity.class},{"⌘","ARC Code",CodeActivity.class},{"🏎","ARC Kart",KartActivity.class},
+            {"🧭",L.t("Kompass"),KompassActivity.class},{"🌿",L.t("Gelassen"),CalmActivity.class},{"🤲","ARC Shukr",ShukrActivity.class},{"🧾","ARC Beleg",BelegActivity.class},{"⌘","ARC Code",CodeActivity.class},{"🏎","ARC Kart",KartActivity.class},{"⇄","ARC Life Quality",LifeQualityActivity.class},
             {"🌊",L.t("Unabhängig"),IndependenceActivity.class},{"🆘",L.t("Ruheinsel"),CrisisActivity.class},{"🎯",L.t("Fokus"),FokusActivity.class},
             {"🧰",L.t("KI-Werkzeuge"),WerkzeugeActivity.class},{"🔎",L.t("Faktencheck"),FaktenActivity.class},
             {"🙂",L.t("Stimmung"),MoodActivity.class},{"🌊","Takt",TaktActivity.class},
@@ -6909,6 +6909,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             : BelegActivity.class.getName().equals(activity) ? R.drawable.ic_line_beleg
             : CodeActivity.class.getName().equals(activity) ? R.drawable.ic_line_code
             : KartActivity.class.getName().equals(activity) ? R.drawable.ic_line_kart
+            : LifeQualityActivity.class.getName().equals(activity) ? R.drawable.ic_line_life
             : PixelActivity.class.getName().equals(activity) ? R.drawable.ic_line_pixel : 0;
         return id == 0 ? fallback : getDrawable(id);
     }
@@ -6951,6 +6952,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
             {"ARC Beleg", BelegActivity.class, R.drawable.ic_line_beleg, R.drawable.ic_line_beleg},
             {"ARC Code", CodeActivity.class, R.drawable.ic_line_code, R.drawable.ic_line_code},
             {"ARC Kart", KartActivity.class, R.drawable.ic_line_kart, R.drawable.ic_line_kart},
+            {"ARC Life Quality", LifeQualityActivity.class, R.drawable.ic_line_life, R.drawable.ic_line_life},
             {L.t("Spielothek"), SpielothekActivity.class, R.drawable.ic_line_games, R.drawable.ic_line_games},
             {L.t("Stimmung"), MoodActivity.class, R.drawable.ic_line_mood, R.drawable.ic_line_mood},
             {L.t("Kompass"), KompassActivity.class, R.drawable.ic_line_kompass, R.drawable.ic_line_kompass},

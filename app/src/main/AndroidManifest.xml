@@ -70,6 +70,14 @@
 
     <!-- Android 11+ package visibility: see every launchable app and the default apps for the dock. -->
     <queries>
+        <!-- ARC Life Quality hands text to Claude and Gemini -->
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
         <!-- The other ARC apps, so ARC-DNA can keep them updated. -->
         <package android:name="ch.architectdna.stats" />
         <package android:name="ch.architectdna.orbit" />
@@ -482,6 +490,9 @@
 
         <activity android:name=".ScanActivity" android:exported="false" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity android:name=".KartActivity" android:exported="false" android:label="ARC Kart" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LifeQualityActivity" android:exported="false" android:label="ARC Life Quality"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:windowSoftInputMode="stateVisible|adjustResize"
+            android:taskAffinity="ch.architectdna.home.lifequality" android:excludeFromRecents="true" />
         <activity android:name=".CodeActivity" android:exported="false" android:label="ARC Code" />
 
         <!-- 📵 black cover over the broken top of a phone screen, started over USB from the tablet -->
@@ -1312,6 +1323,18 @@
             android:label="ARC Flexplan"
             android:roundIcon="@drawable/ic_line_plan"
             android:targetActivity=".PlanActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LaunchLife"
+            android:exported="true"
+            android:icon="@drawable/ic_line_life"
+            android:label="ARC Life Quality"
+            android:roundIcon="@drawable/ic_line_life"
+            android:targetActivity=".LifeQualityActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
