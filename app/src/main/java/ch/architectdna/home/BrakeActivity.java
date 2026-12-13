@@ -45,7 +45,9 @@ import javax.crypto.spec.GCMParameterSpec;
  * No account, no cloud, no streaks.
  */
 public class BrakeActivity extends Activity {
-    private static final int BG = 0xFF141413, CARD = 0xFF1E1D1B, LINE = 0xFF34322E, AMBER = 0xFFD98A3C, TEXT = 0xFFEAE6DF, TEXT2 = 0xFFA39E94;
+    /** ARC palette: warm off-white, ink and rust (dark variant at night). AMBER is the ARC rust accent. */
+    private int BG, CARD, LINE, AMBER, TEXT, TEXT2, TEXT3;
+    private boolean night;
     private static final int VOICE = 71;
     private static final String KEY = "arc_brake_box";
 
@@ -59,6 +61,15 @@ public class BrakeActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("brake", MODE_PRIVATE);
+        night = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        BG = night ? 0xFF121211 : 0xFFFAFAF8;
+        CARD = night ? 0xFF1C1C1A : 0xFFFFFFFF;
+        LINE = night ? 0xFF2C2C2A : 0xFFE0E0D8;
+        TEXT = night ? 0xFFEDEDE8 : 0xFF1A1A1A;
+        TEXT2 = night ? 0xFFA5A5A0 : 0xFF5A5A58;
+        TEXT3 = night ? 0xFF6F6E69 : 0xFF9A9A98;
+        AMBER = night ? 0xFFD9472F : 0xFFB5271E;
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         root = new FrameLayout(this);
@@ -75,9 +86,13 @@ public class BrakeActivity extends Activity {
         // header: ANCHOR · Tomorrow Box (n)
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = mono(13, AMBER);
-        name.setText("BRAKE");
-        name.setLetterSpacing(0.3f);
+        View dash = new View(this);
+        dash.setBackgroundColor(AMBER);
+        head.addView(dash, new LinearLayout.LayoutParams(dp(22), dp(2)));
+        TextView name = mono(10, TEXT3);
+        name.setText("ARC BRAKE");
+        name.setLetterSpacing(0.24f);
+        name.setPadding(dp(10), 0, 0, 0);
         head.addView(name);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         badge = mono(12, TEXT);
@@ -90,9 +105,9 @@ public class BrakeActivity extends Activity {
         TextView h1 = new TextView(this);
         h1.setText(L.t("Dein Kopf ist überlastet, nicht kaputt."));
         h1.setTextColor(TEXT);
-        h1.setTextSize(26);
+        h1.setTextSize(30);
         h1.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        h1.setLetterSpacing(-0.03f);
+        h1.setLetterSpacing(-0.05f);
         h1.setPadding(0, dp(26), 0, dp(4));
         col.addView(h1);
         TextView h2 = new TextView(this);
@@ -134,7 +149,7 @@ public class BrakeActivity extends Activity {
         c2.addView(q);
         loop = new EditText(this);
         loop.setTextColor(TEXT);
-        loop.setHintTextColor(0xFF6E695F);
+        loop.setHintTextColor(TEXT3);
         loop.setHint(L.t("z. B. «Habe ich mein Semester ruiniert?»"));
         loop.setTextSize(16);
         loop.setMinLines(2);
@@ -182,7 +197,7 @@ public class BrakeActivity extends Activity {
     private void paint() {
         for (int i = 0; i < 3; i++) {
             pills[i].setBackground(round(low[i] ? AMBER : CARD, low[i] ? AMBER : LINE, 16));
-            pills[i].setTextColor(low[i] ? BG : TEXT);
+            pills[i].setTextColor(low[i] ? 0xFFFFFFFF : TEXT);
         }
         boolean h = low[0], t = low[1], c = low[2];
         verdict.setText(h || t || c ? L.t("Akku leer. Das ist Rauschen, kein Notfall – nichts davon muss heute Nacht entschieden werden.") : "");
@@ -244,28 +259,115 @@ public class BrakeActivity extends Activity {
         badge.setText(L.t("Morgen-Box") + " (" + n + ")");
     }
 
+    private static String left(long ms) {
+        long m = Math.max(0, ms) / 60_000;
+        return m >= 60 ? (m / 60) + " h " + (m % 60) + " min" : m + " min";
+    }
+
+    /** The box as a sheet: locked thoughts stay blurred with a countdown; after 9:00 they can be read and let go. */
     private void openBox() {
         JSONArray box = box();
         if (box.length() == 0) { Toast.makeText(this, L.t("Die Morgen-Box ist leer."), Toast.LENGTH_SHORT).show(); return; }
         long now = System.currentTimeMillis();
-        ArrayList<Integer> open = new ArrayList<>();
-        int locked = 0;
-        for (int i = 0; i < box.length(); i++) if (box.optJSONObject(i).optLong("until") <= now) open.add(i); else locked++;
-        if (open.isEmpty()) {
-            new AlertDialog.Builder(this).setMessage(locked + " " + L.t("Gedanken liegen sicher in der Box. Sie öffnet um 9:00 – nicht vorher. Jetzt musst du sie nicht lösen."))
-                .setPositiveButton("OK", null).show();
-            return;
+        FrameLayout dim = new FrameLayout(this);
+        dim.setBackgroundColor(0x99000000);
+        LinearLayout sh = new LinearLayout(this);
+        sh.setOrientation(LinearLayout.VERTICAL);
+        sh.setPadding(dp(22), dp(20), dp(22), dp(20));
+        sh.setBackground(round(BG, LINE, 8));
+        sh.setElevation(dp(16));
+        sh.setClickable(true);
+        LinearLayout th = new LinearLayout(this);
+        th.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(L.t("Morgen-Box"));
+        t.setTextColor(TEXT);
+        t.setTextSize(24);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        t.setLetterSpacing(-0.04f);
+        th.addView(t);
+        long first = Long.MAX_VALUE;
+        for (int i = 0; i < box.length(); i++) { long u = box.optJSONObject(i).optLong("until"); if (u > now) first = Math.min(first, u); }
+        boolean anyLocked = first != Long.MAX_VALUE;
+        TextView tag = mono(10, anyLocked ? AMBER : TEXT2);
+        tag.setText(anyLocked ? L.t("ZEITGESPERRT") : L.t("OFFEN"));
+        tag.setLetterSpacing(0.14f);
+        tag.setPadding(dp(10), dp(5), dp(10), dp(5));
+        tag.setBackground(round(0, anyLocked ? AMBER : LINE, 4));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.setMargins(dp(12), 0, 0, 0);
+        th.addView(tag, tl);
+        th.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView x = mono(16, TEXT2);
+        x.setText("✕");
+        x.setPadding(dp(10), dp(6), dp(4), dp(6));
+        th.addView(x);
+        sh.addView(th);
+        if (anyLocked) {
+            TextView u = mono(12, TEXT2);
+            u.setText(L.t("Öffnet um 9:00") + "  ·  " + L.t("noch") + " " + left(first - now));
+            u.setPadding(0, dp(6), 0, dp(14));
+            sh.addView(u);
         }
-        String[] items = new String[open.size()];
-        for (int i = 0; i < open.size(); i++) items[i] = box.optJSONObject(open.get(i)).optString("t");
-        new AlertDialog.Builder(this).setTitle(L.t("Morgen-Box · tagsüber, mit klarem Kopf"))
-            .setItems(items, (d, which) -> {
-                int idx = open.get(which);
-                new AlertDialog.Builder(this).setMessage(items[which])
-                    .setPositiveButton(L.t("Erledigt – weg damit"), (x, y) -> { box.remove(idx); saveBox(box); paintBadge(); })
-                    .setNegativeButton(L.t("Behalten"), null).show();
-            })
-            .setNegativeButton(locked > 0 ? locked + " " + L.t("noch gesperrt") : L.t("Schliessen"), null).show();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT);
+        for (int i = box.length() - 1; i >= 0; i--) {
+            JSONObject o = box.optJSONObject(i);
+            int idx = i;
+            boolean locked = o.optLong("until") > now;
+            LinearLayout e = new LinearLayout(this);
+            e.setOrientation(LinearLayout.VERTICAL);
+            e.setPadding(dp(14), dp(12), dp(14), dp(12));
+            e.setBackground(round(CARD, LINE, 6));
+            LinearLayout r = new LinearLayout(this);
+            TextView st = mono(11, locked ? AMBER : TEXT2);
+            st.setText(locked ? "🔒 " + L.t("Gesperrt") + " · " + left(o.optLong("until") - now) : L.t("✓ Offen – mit klarem Kopf"));
+            r.addView(st);
+            r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            TextView when = mono(11, TEXT3);
+            when.setText(L.t("Geparkt") + " " + hm.format(new java.util.Date(o.optLong("at", now))));
+            r.addView(when);
+            e.addView(r);
+            TextView body = new TextView(this);
+            body.setTextColor(TEXT);
+            body.setTextSize(16);
+            body.setPadding(0, dp(8), 0, 0);
+            if (locked) {
+                body.setText(o.optString("t"));
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    body.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(dp(9), dp(9), android.graphics.Shader.TileMode.DECAL));
+                } else {
+                    body.setText(o.optString("t").replaceAll("\\S", "•"));
+                }
+                TextView why = mono(11, TEXT3);
+                why.setText(L.t("Verborgen bis 9:00, damit du ruhen kannst."));
+                why.setPadding(0, dp(6), 0, 0);
+                e.addView(body);
+                e.addView(why);
+            } else {
+                body.setText(o.optString("t"));
+                e.addView(body);
+                TextView gone = mono(12, AMBER);
+                gone.setText(L.t("Erledigt – loslassen"));
+                gone.setPadding(0, dp(10), 0, 0);
+                gone.setOnClickListener(v -> { box.remove(idx); saveBox(box); paintBadge(); root.removeView(dim); if (box.length() > 0) openBox(); });
+                e.addView(gone);
+            }
+            LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-1, -2);
+            el.setMargins(0, 0, 0, dp(10));
+            list.addView(e, el);
+        }
+        ScrollView ls = new ScrollView(this);
+        ls.addView(list);
+        sh.addView(ls, new LinearLayout.LayoutParams(-1, -2));
+        int w = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(560));
+        dim.addView(sh, new FrameLayout.LayoutParams(w, -2, Gravity.CENTER));
+        dim.setOnClickListener(v -> root.removeView(dim));
+        x.setOnClickListener(v -> root.removeView(dim));
+        root.addView(dim, new FrameLayout.LayoutParams(-1, -1));
+        dim.setAlpha(0f);
+        dim.animate().alpha(1f).setDuration(180).start();
     }
 
     private void voice() {
@@ -331,38 +433,70 @@ public class BrakeActivity extends Activity {
         FrameLayout g = new FrameLayout(this);
         g.setBackgroundColor(BG);
         g.setAlpha(0f);
-        View pulse = new View(this);
-        GradientDrawable pd = new GradientDrawable();
-        pd.setShape(GradientDrawable.OVAL);
-        pd.setColor(0x33D98A3C);
-        pd.setStroke(dp(2), 0x88D98A3C);
-        pulse.setBackground(pd);
-        g.addView(pulse, new FrameLayout.LayoutParams(dp(180), dp(180), Gravity.CENTER));
-        LinearLayout txt = new LinearLayout(this);
-        txt.setOrientation(LinearLayout.VERTICAL);
-        txt.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(24), 0, dp(24), 0);
+        // breathing rings: an outer halo, a ring, a rust point
+        FrameLayout rings = new FrameLayout(this);
+        View halo = ring(0x14000000 | (AMBER & 0xFFFFFF), 0);
+        View ring = ring(0, (0x66 << 24) | (AMBER & 0xFFFFFF));
+        View dot = ring(AMBER, 0);
+        rings.addView(halo, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
+        rings.addView(ring, new FrameLayout.LayoutParams(dp(96), dp(96), Gravity.CENTER));
+        rings.addView(dot, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        col.addView(rings, new LinearLayout.LayoutParams(dp(220), dp(220)));
         TextView a = new TextView(this);
-        a.setText(L.t("Für heute ist es genug."));
+        a.setText(L.t("Leg das Handy jetzt weg."));
         a.setTextColor(TEXT);
-        a.setTextSize(24);
+        a.setTextSize(30);
+        a.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        a.setLetterSpacing(-0.04f);
         a.setGravity(Gravity.CENTER);
-        txt.addView(a);
-        TextView breathe = new TextView(this);
-        breathe.setTextColor(TEXT2);
-        breathe.setTextSize(15);
-        breathe.setGravity(Gravity.CENTER);
-        breathe.setPadding(0, dp(8), 0, 0);
-        txt.addView(breathe);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-        tl.setMargins(dp(24), dp(300), dp(24), 0);
-        g.addView(txt, tl);
+        a.setPadding(0, dp(18), 0, dp(4));
+        col.addView(a);
+        TextView b2 = new TextView(this);
+        b2.setText(L.t("Morgen beginnt um 9:00."));
+        b2.setTextColor(AMBER);
+        b2.setTextSize(18);
+        b2.setGravity(Gravity.CENTER);
+        col.addView(b2);
+        LinearLayout task = new LinearLayout(this);
+        task.setOrientation(LinearLayout.VERTICAL);
+        task.setPadding(dp(18), dp(16), dp(18), dp(18));
+        task.setBackground(round(CARD, LINE, 8));
+        TextView tl = mono(10, TEXT3);
+        tl.setText(L.t("DEINE EINZIGE AUFGABE JETZT"));
+        tl.setLetterSpacing(0.2f);
+        task.addView(tl);
+        TextView tt = new TextView(this);
+        tt.setText(step.getText().toString().replaceFirst("^→ ", "") + " " + L.t("Alles andere ist pausiert."));
+        tt.setTextColor(TEXT);
+        tt.setTextSize(18);
+        tt.setPadding(0, dp(8), 0, 0);
+        task.addView(tt);
+        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels - dp(48), dp(520)), -2);
+        kl.setMargins(0, dp(26), 0, dp(16));
+        col.addView(task, kl);
+        int n = box().length();
+        TextView cnt = new TextView(this);
+        cnt.setText(n > 0 ? n + " " + L.t("Gedanken sicher in der Morgen-Box bis 9:00.") : "");
+        cnt.setTextColor(TEXT2);
+        cnt.setTextSize(14);
+        cnt.setGravity(Gravity.CENTER);
+        col.addView(cnt);
+        TextView breathe = mono(11, TEXT3);
+        breathe.setLetterSpacing(0.2f);
+        breathe.setPadding(0, dp(18), 0, 0);
+        col.addView(breathe);
+        g.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         TextView help = new TextView(this);
         help.setText(L.t("Wenn es zu viel wird: 143 · Die Dargebotene Hand, rund um die Uhr."));
-        help.setTextColor(0xFF6E695F);
+        help.setTextColor(TEXT3);
         help.setTextSize(12);
         help.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        hl.setMargins(dp(24), 0, dp(24), dp(36));
+        hl.setMargins(dp(24), 0, dp(24), dp(30));
         g.addView(help, hl);
         root.addView(g, new FrameLayout.LayoutParams(-1, -1));
         g.animate().alpha(1f).setDuration(600).start();
@@ -372,14 +506,24 @@ public class BrakeActivity extends Activity {
         br.setRepeatCount(ValueAnimator.INFINITE);
         br.addUpdateListener(an -> {
             float f = (float) an.getAnimatedValue(), s;
-            if (f < 0.4f) { s = 0.7f + 0.5f * (f / 0.4f); breathe.setText(L.t("einatmen …")); }
-            else { s = 1.2f - 0.5f * ((f - 0.4f) / 0.6f); breathe.setText(L.t("ausatmen … Handy weglegen")); }
-            pulse.setScaleX(s);
-            pulse.setScaleY(s);
+            if (f < 0.4f) { s = 0.75f + 0.4f * (f / 0.4f); breathe.setText(L.t("EINATMEN")); }
+            else { s = 1.15f - 0.4f * ((f - 0.4f) / 0.6f); breathe.setText(L.t("AUSATMEN")); }
+            halo.setScaleX(s); halo.setScaleY(s);
+            ring.setScaleX(0.85f + (s - 0.75f) * 0.5f); ring.setScaleY(0.85f + (s - 0.75f) * 0.5f);
         });
         br.start();
         g.setOnClickListener(v -> finishAndRemoveTask());
         g.postDelayed(this::finishAndRemoveTask, 70_000);               // it closes itself
+    }
+
+    private View ring(int fill, int stroke) {
+        View v = new View(this);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fill);
+        if (stroke != 0) d.setStroke(dp(1.5f), stroke);
+        v.setBackground(d);
+        return v;
     }
 
     /* ---------- bits ---------- */
@@ -388,7 +532,7 @@ public class BrakeActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(18), dp(16), dp(18), dp(18));
-        c.setBackground(round(CARD, LINE, 18));
+        c.setBackground(round(CARD, LINE, 8));
         TextView h = mono(11, TEXT2);
         h.setText(head);
         h.setLetterSpacing(0.12f);
@@ -405,7 +549,7 @@ public class BrakeActivity extends Activity {
         t.setText(s);
         t.setTextSize(16);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        t.setTextColor(primary ? BG : TEXT);
+        t.setTextColor(primary ? 0xFFFFFFFF : TEXT);
         t.setPadding(dp(20), dp(14), dp(20), dp(14));
         t.setBackground(round(primary ? AMBER : CARD, primary ? AMBER : LINE, 26));
         return t;
