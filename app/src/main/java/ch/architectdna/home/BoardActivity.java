@@ -1411,6 +1411,81 @@ public class BoardActivity extends Activity {
         return false;
     }
 
+    /* ---------- 🧠 Hide a step in a sticker: lasso it, drag it onto the sticker, confirm. Tap the sticker = it comes back ---------- */
+
+    /** The sticker under board point (x, y), not one of the dragged strokes. */
+    private Stroke stickerAt(float x, float y, List<Stroke> skip) {
+        for (int i = strokes.size() - 1; i >= 0; i--) {
+            Stroke s = strokes.get(i);
+            if (s.image == null || s.n < 4 || skip.contains(s) || !s.image.startsWith("emo_")) continue;
+            float pad = Math.max(s.pts[2], s.pts[3]) * 0.15f;
+            if (x >= s.pts[0] - pad && y >= s.pts[1] - pad && x <= s.pts[0] + s.pts[2] + pad && y <= s.pts[1] + s.pts[3] + pad) return s;
+        }
+        return null;
+    }
+
+    private void askStash(Stroke host, Move m) {
+        int n = sel.size();
+        new AlertDialog.Builder(this)
+            .setTitle(L.t("Im Sticker verstecken?"))
+            .setMessage(L.t("Die markierte Stelle verschwindet im Sticker. Antippen holt sie zurück."))
+            .setPositiveButton(L.t("Verstecken"), (d, w) -> stash(host))
+            .setNegativeButton(L.t("Abbrechen"), (d, w) -> keepMove(m))
+            .setOnCancelListener(d -> keepMove(m))
+            .show();
+    }
+
+    private void keepMove(Move m) {
+        if (m != null) { m.count = strokes.size(); pushMove(m); }
+        save();
+        board.rebuild();
+        showSelBar();
+    }
+
+    private void stash(Stroke host) {
+        String key;
+        List<Stroke> inside = new ArrayList<>();
+        int h = host.image.indexOf("#stash_");
+        if (h >= 0) {                                                  // already holds something: add to it
+            key = host.image.substring(h + 1);
+            inside.addAll(readStrokes(new File(pictureDir(), key + ".bin")));
+        } else {
+            key = "stash_" + System.currentTimeMillis();
+            host.image = host.image + "#" + key;
+        }
+        for (Stroke o : sel) {                                          // kept relative to the sticker, so it follows when moved
+            offset(o, -host.pts[0], -host.pts[1]);
+            inside.add(o);
+        }
+        writeStrokes(new File(pictureDir(), key + ".bin"), inside);
+        strokes.removeAll(sel);
+        sel.clear();
+        hideSelBar();
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("🧠 Versteckt · Sticker antippen = wieder zeigen"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Board point (x, y) on a sticker with hidden ink? Then the ink comes back where the sticker is now. */
+    private boolean openStashAt(float x, float y) {
+        Stroke host = stickerAt(x, y, java.util.Collections.emptyList());
+        if (host == null) return false;
+        int h = host.image.indexOf("#stash_");
+        if (h < 0) return false;
+        File f = new File(pictureDir(), host.image.substring(h + 1) + ".bin");
+        List<Stroke> inside = readStrokes(f);
+        host.image = host.image.substring(0, h);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+        clearSel();
+        for (Stroke o : inside) { offset(o, host.pts[0], host.pts[1]); strokes.add(o); sel.add(o); }
+        board.rebuild();
+        save();
+        if (!sel.isEmpty()) showSelBar();
+        Toast.makeText(this, L.t("Wieder da · zum Verstecken erneut auf den Sticker ziehen"), Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     /* ---------- 😀 • Buddy alongside you: a fitting sticker after a line, a contrast bullet before list lines ---------- */
 
     private Stroke companionLast;
@@ -1786,7 +1861,11 @@ public class BoardActivity extends Activity {
 
     private void save() {
         if (boardId == null) return;
-        try (DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(boardFile(boardId))))) {
+        writeStrokes(boardFile(boardId), strokes);
+    }
+
+    private static void writeStrokes(File file, List<Stroke> strokes) {
+        try (DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(file)))) {
             out.writeInt(strokes.size());
             for (Stroke s : strokes) {
                 out.writeInt(s.colour);
@@ -2550,6 +2629,19 @@ public class BoardActivity extends Activity {
                     if (rot) { c.save(); c.rotate(s.pts[8], s.pts[0] + s.pts[2] / 2, s.pts[1] + s.pts[3] / 2); }
                     c.drawBitmap(b, src, new android.graphics.RectF(s.pts[0], s.pts[1], s.pts[0] + s.pts[2], s.pts[1] + s.pts[3]), p);
                     if (rot) c.restore();
+                    if (s.image.contains("#stash_")) {                        // something is hidden inside: a small rust "?"
+                        float r = Math.max(s.pts[2], s.pts[3]) * 0.17f, cx = s.pts[0] + s.pts[2] - r * 0.4f, cy = s.pts[1] + r * 0.4f;
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(rust);
+                        c.drawCircle(cx, cy, r, p);
+                        p.setColor(0xFFFFFFFF);
+                        p.setTextSize(r * 1.4f);
+                        p.setTextAlign(Paint.Align.CENTER);
+                        p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                        c.drawText("?", cx, cy + r * 0.5f, p);
+                        p.setTextAlign(Paint.Align.LEFT);
+                        p.setTypeface(null);
+                    }
                 }
                 return;
             }
@@ -3070,7 +3162,7 @@ public class BoardActivity extends Activity {
             } else if ((a == MotionEvent.ACTION_UP) && current != null) {
                 RectF tapBox = box(current);
                 boolean tap = Math.max(tapBox.width(), tapBox.height()) * zoom < dp(18);   // a tap, finger or pen, however many points
-                if (!current.eraser && current.n >= 3 && tap && playVoiceAt(tapBox.centerX(), tapBox.centerY())) {
+                if (!current.eraser && current.n >= 3 && tap && (playVoiceAt(tapBox.centerX(), tapBox.centerY()) || openStashAt(tapBox.centerX(), tapBox.centerY()))) {
                     current = null;                         // a tap on a 🗣 voice sticker plays it, no dot
                     invalidate();
                     return true;
@@ -3186,6 +3278,11 @@ public class BoardActivity extends Activity {
                 else if (lassoPath != null) {
                     Stroke lp = lassoPath;
                     lassoPath = null;
+                    RectF tb = box(lp);
+                    if (a == MotionEvent.ACTION_UP && Math.max(tb.width(), tb.height()) * zoom < dp(18) && openStashAt(tb.centerX(), tb.centerY())) {
+                        invalidate();
+                        return true;
+                    }
                     if (lp.n >= 12 && a == MotionEvent.ACTION_UP) {
                         for (Stroke o : strokes) if (insideLoop(lp, o)) sel.add(o);
                         if (sel.isEmpty()) Toast.makeText(BoardActivity.this, L.t("Nichts eingekreist"), Toast.LENGTH_SHORT).show();
@@ -3198,8 +3295,17 @@ public class BoardActivity extends Activity {
         }
 
         private void endDrag() {
+            boolean wasResize = resizing;
             selDrag = false;
             resizing = false;
+            Stroke host = !wasResize && dragDist > 0 ? stickerAt(dragX, dragY, sel) : null;
+            if (host != null) {
+                Move m = dragMove;
+                dragMove = null;
+                rebuild();
+                askStash(host, m);
+                return;
+            }
             if (dragDist > 0 && dragMove != null) {
                 dragMove.count = strokes.size();
                 pushMove(dragMove);
@@ -5240,10 +5346,13 @@ public class BoardActivity extends Activity {
         return d;
     }
 
+    /** A sticker can carry hidden ink: "emo_x.png#stash_123" – the picture is the part before '#'. */
+    private static String file(String image) { int h = image.indexOf('#'); return h < 0 ? image : image.substring(0, h); }
+
     private Bitmap picture(String name) {
         Bitmap b = pictures.get(name);
         if (b == null) {
-            b = android.graphics.BitmapFactory.decodeFile(new File(pictureDir(), name).getPath());
+            b = android.graphics.BitmapFactory.decodeFile(new File(pictureDir(), file(name)).getPath());
             if (b != null) pictures.put(name, b);
         }
         return b;
