@@ -122,6 +122,8 @@ public class BoardActivity extends Activity {
         root.setBackgroundColor(bg);
         board = new Board();
         root.addView(board, new FrameLayout.LayoutParams(-1, -1));
+        pageMarks = new PageMarks();
+        root.addView(pageMarks, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout ui = new LinearLayout(this);
         ui.setOrientation(LinearLayout.VERTICAL);
@@ -2576,6 +2578,7 @@ public class BoardActivity extends Activity {
             view.invert(inverse);
             rebuild();
             if (tourMarks != null) tourMarks.invalidate();
+            if (pageMarks != null) pageMarks.invalidate();
         }
 
         @Override
@@ -5218,7 +5221,10 @@ public class BoardActivity extends Activity {
     private void templateMenu() {
         new AlertDialog.Builder(this).setItems(new String[]{
             L.t("✚ Vier Felder (Kreuz)"), L.t("✚ Vier Felder mit je einem T-Konto"), L.t("T  Ein T-Konto"),
-            L.t("T T  Zwei T-Konten nebeneinander"), L.t("↗ Koordinatensystem (1 cm)")}, (d, w) -> insertTemplate(w)).show();
+            L.t("T T  Zwei T-Konten nebeneinander"), L.t("↗ Koordinatensystem (1 cm)"),
+            L.t("▯ A4-Blatt hoch (zum Drucken)"), L.t("▭ A4-Blatt quer (zum Drucken)")}, (d, w) -> {
+                if (w >= 5) pagePlace(w == 6); else insertTemplate(w);
+            }).show();
     }
 
     private void insertTemplate(int kind) {
@@ -6522,6 +6528,178 @@ public class BoardActivity extends Activity {
             while (i < s.length() && (Character.isDigit(s.charAt(i)) || s.charAt(i) == '.' || s.charAt(i) == ',')) i++;
             if (st == i) throw new IllegalArgumentException();
             return Double.parseDouble(s.substring(st, i).replace(',', '.'));
+        }
+    }
+
+    /* ---------- ▯ A4: a real-size page outline on the board; everything inside prints 1:1 on A4 ---------- */
+
+    private PageMarks pageMarks;
+
+    private String pageKey() { return "a4_" + boardId; }
+
+    /** The page in board units, or null. 1 mm = paperCell / 5, the same scale as the 1:1 paper. */
+    private RectF pageRect() {
+        if (boardId == null) return null;
+        try {
+            JSONObject o = new JSONObject(prefs.getString(pageKey(), ""));
+            float mm = paperCell()[0] / 5f;
+            boolean land = o.optBoolean("land");
+            float x = (float) o.optDouble("x"), y = (float) o.optDouble("y");
+            return new RectF(x, y, x + (land ? 297 : 210) * mm, y + (land ? 210 : 297) * mm);
+        } catch (Exception e) { return null; }
+    }
+
+    private boolean pageLand() {
+        try { return new JSONObject(prefs.getString(pageKey(), "")).optBoolean("land"); } catch (Exception e) { return false; }
+    }
+
+    private void pageSave(float x, float y, boolean land) {
+        try { prefs.edit().putString(pageKey(), new JSONObject().put("x", x).put("y", y).put("land", land).toString()).apply(); } catch (Exception ignored) { }
+        if (pageMarks != null) pageMarks.invalidate();
+    }
+
+    private void pagePlace(boolean land) {
+        if (boardId == null) return;
+        float mm = paperCell()[0] / 5f, w = (land ? 297 : 210) * mm, h = (land ? 210 : 297) * mm;
+        float cx = (board.getWidth() / 2f - board.tx) / board.zoom, cy = (board.getHeight() / 2f - board.ty) / board.zoom;
+        pageSave(cx - w / 2, cy - h / 2, land);
+        Toast.makeText(this, L.t("▯ A4 in echter Grösse · am Etikett verschieben · 🖨 druckt alles innerhalb"), Toast.LENGTH_LONG).show();
+    }
+
+    /** Draws the page area at 200 dpi on white and hands it to Android's print dialog as a one-page A4 PDF. */
+    private void pagePrint() {
+        RectF r = pageRect();
+        if (r == null) return;
+        boolean land = pageLand();
+        int wpx = land ? 2339 : 1654, hpx = land ? 1654 : 2339;
+        Bitmap bm;
+        try { bm = Bitmap.createBitmap(wpx, hpx, Bitmap.Config.ARGB_8888); }
+        catch (OutOfMemoryError e) { Toast.makeText(this, L.t("Zu wenig Speicher zum Drucken"), Toast.LENGTH_SHORT).show(); return; }
+        Canvas c = new Canvas(bm);
+        c.drawColor(0xFFFFFFFF);
+        float k = wpx / r.width();
+        c.scale(k, k);
+        c.translate(-r.left, -r.top);
+        c.clipRect(r);
+        List<Stroke> in = new ArrayList<>();
+        for (Stroke st : strokes) if (st.eraser || RectF.intersects(box(st), r)) in.add(st);
+        board.drawLayered(c, in);
+        File pdf = new File(getCacheDir(), "a4_print.pdf");
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        int pw = land ? 842 : 595, ph = land ? 595 : 842;                // A4 in points
+        android.graphics.pdf.PdfDocument.Page page = doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(pw, ph, 1).create());
+        Paint fp = new Paint(Paint.FILTER_BITMAP_FLAG);
+        page.getCanvas().drawBitmap(bm, null, new RectF(0, 0, pw, ph), fp);
+        doc.finishPage(page);
+        try (FileOutputStream out = new FileOutputStream(pdf)) { doc.writeTo(out); }
+        catch (IOException e) { doc.close(); Toast.makeText(this, L.t("PDF ließ sich nicht schreiben"), Toast.LENGTH_SHORT).show(); return; }
+        doc.close();
+        bm.recycle();
+        String name = String.valueOf(title.getText()).trim();
+        if (name.isEmpty()) name = "ARC Board";
+        final String job = name;
+        android.print.PrintManager pm = (android.print.PrintManager) getSystemService(PRINT_SERVICE);
+        android.print.PrintAttributes attrs = new android.print.PrintAttributes.Builder()
+            .setMediaSize(land ? android.print.PrintAttributes.MediaSize.ISO_A4.asLandscape() : android.print.PrintAttributes.MediaSize.ISO_A4)
+            .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS)
+            .setColorMode(android.print.PrintAttributes.COLOR_MODE_COLOR).build();
+        pm.print(job, new android.print.PrintDocumentAdapter() {
+            @Override public void onLayout(android.print.PrintAttributes o, android.print.PrintAttributes n, android.os.CancellationSignal cs,
+                                           LayoutResultCallback cb, Bundle extras) {
+                if (cs.isCanceled()) { cb.onLayoutCancelled(); return; }
+                cb.onLayoutFinished(new android.print.PrintDocumentInfo.Builder(job + ".pdf")
+                    .setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(1).build(), true);
+            }
+
+            @Override public void onWrite(android.print.PageRange[] pages, android.os.ParcelFileDescriptor dest, android.os.CancellationSignal cs,
+                                          WriteResultCallback cb) {
+                try (FileInputStream in = new FileInputStream(pdf); FileOutputStream out = new FileOutputStream(dest.getFileDescriptor())) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    cb.onWriteFinished(new android.print.PageRange[]{android.print.PageRange.ALL_PAGES});
+                } catch (IOException e) {
+                    cb.onWriteFailed(e.getMessage());
+                }
+            }
+        }, attrs);
+    }
+
+    /** The A4 outline: thin ink frame, a dashed 1 cm margin, and a label to drag it, print it or take it away. */
+    private final class PageMarks extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF grip = new RectF(), print = new RectF(), close = new RectF();
+        private float lastX, lastY;
+        private boolean dragging;
+
+        PageMarks() { super(BoardActivity.this); }
+
+        @Override protected void onDraw(Canvas c) {
+            RectF r = pageRect();
+            if (r == null) { grip.setEmpty(); print.setEmpty(); close.setEmpty(); return; }
+            float mm = paperCell()[0] / 5f;
+            RectF in = new RectF(r.left + 10 * mm, r.top + 10 * mm, r.right - 10 * mm, r.bottom - 10 * mm);
+            board.view.mapRect(r);
+            board.view.mapRect(in);
+            p.setStyle(Paint.Style.STROKE);
+            p.setPathEffect(null);
+            p.setStrokeWidth(dp(1.5f));
+            p.setColor(ink2);
+            c.drawRect(r, p);
+            p.setStrokeWidth(dp(1));
+            p.setColor((ink3 & 0x00FFFFFF) | 0x77000000);
+            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(5), dp(5)}, 0));
+            c.drawRect(in, p);
+            p.setPathEffect(null);
+            p.setTextSize(dp(12));
+            p.setTypeface(android.graphics.Typeface.MONOSPACE);
+            p.setLetterSpacing(0.1f);
+            String a = pageLand() ? "⠿ A4 QUER" : "⠿ A4", b = L.t("🖨 DRUCKEN"), x = "✕";
+            float h = dp(28), y = r.top - h - dp(4), gx = r.left;
+            gx = tag(c, grip, a, gx, y, h, false);
+            gx = tag(c, print, b, gx + dp(6), y, h, true);
+            tag(c, close, x, gx + dp(6), y, h, false);
+        }
+
+        private float tag(Canvas c, RectF into, String s, float x, float y, float h, boolean main) {
+            float w = p.measureText(s) + dp(22);
+            into.set(x, y, x + w, y + h);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(main ? rust : card);
+            c.drawRoundRect(into, h / 2, h / 2, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1));
+            p.setColor(main ? rust : line);
+            c.drawRoundRect(into, h / 2, h / 2, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(main ? 0xFFFFFFFF : ink2);
+            c.drawText(s, x + dp(11), y + h / 2 + dp(4), p);
+            return into.right;
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            float ex = e.getX(), ey = e.getY();
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    dragging = grip.contains(ex, ey);
+                    lastX = ex; lastY = ey;
+                    return dragging || print.contains(ex, ey) || close.contains(ex, ey);
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (dragging) {
+                        RectF r = pageRect();
+                        if (r != null) pageSave(r.left + (ex - lastX) / board.zoom, r.top + (ey - lastY) / board.zoom, pageLand());
+                        lastX = ex; lastY = ey;
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    if (!dragging && print.contains(ex, ey)) pagePrint();
+                    else if (!dragging && close.contains(ex, ey)) { prefs.edit().remove(pageKey()).apply(); invalidate(); }
+                    dragging = false;
+                    return true;
+                default:
+                    dragging = false;
+                    return true;
+            }
         }
     }
 }
