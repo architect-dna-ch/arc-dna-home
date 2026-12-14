@@ -239,6 +239,8 @@ public class BoardActivity extends Activity {
         abrufChip.setOnLongClickListener(v -> { if (abrufBefore != null) { abrufBefore = null; abrufChip.setText(L.t("🧠 ABRUF")); flyTo(backTx, backTy); } return true; });
         chips.addView(abrufChip);
         chips.addView(chip(L.t("✏ LERNEN"), v -> pickGuide()));
+        chips.addView(chip(L.t("🗺 ÜBERSICHT"), v -> tourToggle()));
+        chips.addView(chip(L.t("🧮 RECHNER"), v -> calcToggle()));
         group(chips, L.t("ANSICHT"), false);
         cloudChip = chip(cloudLabel(), v -> {
             prefs.edit().putBoolean("clouds", !prefs.getBoolean("clouds", true)).apply();
@@ -2573,6 +2575,7 @@ public class BoardActivity extends Activity {
             view.postTranslate(tx, ty);
             view.invert(inverse);
             rebuild();
+            if (tourMarks != null) tourMarks.invalidate();
         }
 
         @Override
@@ -4210,6 +4213,7 @@ public class BoardActivity extends Activity {
             g.setCornerRadius(dp(24));
             selBar.setBackground(g);
             selBar.setElevation(dp(6));
+            selChips.addView(chip(L.t("📍 KAPITEL"), v -> chapterFromSel()));
             selChips.addView(chip(L.t("⧉ KOPIE"), v -> selCopy()));
             selChips.addView(chip(L.t("🗑 LÖSCHEN"), v -> selDelete()));
             selChips.addView(chip(L.t("🎨 FARBE"), v -> selColour()));
@@ -6020,4 +6024,504 @@ public class BoardActivity extends Activity {
         }
     }
 
+
+    /* ---------- 🗺 ÜBERSICHT: chapters like a zooming presentation – the whole board, then into one topic, back out, next ---------- */
+
+    private LinearLayout tourBar;
+    private TourMarks tourMarks;
+    private int tourAt = -1;                 // -1 = the overview
+    private android.animation.ValueAnimator tourAnim;
+
+    private String chapterKey() { return "chapters_" + boardId; }
+
+    private JSONArray chapters() {
+        try { return new JSONArray(prefs.getString(chapterKey(), "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private void saveChapters(JSONArray a) { prefs.edit().putString(chapterKey(), a.toString()).apply(); }
+
+    private static RectF chapterRect(JSONObject o) {
+        return new RectF((float) o.optDouble("l"), (float) o.optDouble("t"), (float) o.optDouble("r"), (float) o.optDouble("b"));
+    }
+
+    /** Reading order: top to bottom in rows, left to right inside a row. */
+    private void sortChapters(JSONArray a) {
+        List<JSONObject> l = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) l.add(a.optJSONObject(i));
+        float row = paperCell()[1] * 8;
+        java.util.Collections.sort(l, (x, y) -> {
+            int rx = Math.round((float) x.optDouble("t") / row), ry = Math.round((float) y.optDouble("t") / row);
+            if (rx != ry) return Integer.compare(rx, ry);
+            return Double.compare(x.optDouble("l"), y.optDouble("l"));
+        });
+        while (a.length() > 0) a.remove(0);
+        for (JSONObject o : l) a.put(o);
+    }
+
+    private void chapterFromSel() {
+        RectF b = selBounds();
+        if (b == null || boardId == null) return;
+        float pad = paperCell()[0] * 2;
+        b.inset(-pad, -pad);
+        EditText e = new EditText(this);
+        e.setHint(L.t("z. B. Arbeit, Hebelgesetz, Wirkungsgrad"));
+        e.setSingleLine(true);
+        new AlertDialog.Builder(this)
+            .setTitle(L.t("Kapitel benennen"))
+            .setView(e)
+            .setPositiveButton("OK", (d, w) -> {
+                String t = e.getText().toString().trim();
+                JSONArray a = chapters();
+                try {
+                    a.put(new JSONObject().put("n", t.isEmpty() ? L.t("Kapitel") + " " + (a.length() + 1) : t)
+                        .put("l", b.left).put("t", b.top).put("r", b.right).put("b", b.bottom));
+                } catch (Exception ignored) { }
+                sortChapters(a);
+                saveChapters(a);
+                clearSel();
+                hideSelBar();
+                board.invalidate();
+                if (tourBar != null) { closeTour(); tourToggle(); }
+                Toast.makeText(this, L.t("📍 Kapitel gesetzt · 🗺 ÜBERSICHT zum Durchklicken"), Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton(L.t("Abbrechen"), null)
+            .show();
+    }
+
+    /** No chapters yet? Take the clouds (groups of ink) as topics. */
+    private JSONArray autoChapters() {
+        board.cluster();
+        JSONArray a = new JSONArray();
+        float pad = paperCell()[0];
+        int k = 1;
+        for (float[] c : board.clusters) {
+            try {
+                a.put(new JSONObject().put("n", L.t("Thema") + " " + k++).put("auto", true)
+                    .put("l", c[0] - pad).put("t", c[1] - pad).put("r", c[2] + pad).put("b", c[3] + pad));
+            } catch (Exception ignored) { }
+        }
+        sortChapters(a);
+        for (int i = 0; i < a.length(); i++) try { a.optJSONObject(i).put("n", L.t("Thema") + " " + (i + 1)); } catch (Exception ignored) { }
+        return a;
+    }
+
+    private JSONArray tourList() {
+        JSONArray a = chapters();
+        return a.length() > 0 ? a : autoChapters();
+    }
+
+    private void tourToggle() {
+        if (tourBar != null) { closeTour(); return; }
+        if (boardId == null) return;
+        FrameLayout root = (FrameLayout) board.getParent();
+        JSONArray a = tourList();
+        tourMarks = new TourMarks();
+        root.addView(tourMarks, root.indexOfChild(board) + 1, new FrameLayout.LayoutParams(-1, -1));
+        tourBar = new LinearLayout(this);
+        tourBar.setGravity(Gravity.CENTER_VERTICAL);
+        tourBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(card);
+        bgd.setStroke(dp(1), line);
+        bgd.setCornerRadius(dp(22));
+        tourBar.setBackground(bgd);
+        tourBar.setElevation(dp(8));
+        tourBar.addView(chip(L.t("⌂ ALLES"), v -> tourGo(-1)));
+        tourBar.addView(chip("‹", v -> tourStep(-1)));
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(this);
+        for (int i = 0; i < a.length(); i++) {
+            int idx = i;
+            TextView c = chip((i + 1) + " · " + a.optJSONObject(i).optString("n"), v -> tourGo(idx));
+            c.setTag("ch" + i);
+            if (!a.optJSONObject(i).optBoolean("auto")) c.setOnLongClickListener(v -> { chapterEdit(idx); return true; });
+            list.addView(c);
+        }
+        if (a.length() == 0) {
+            TextView t = new TextView(this);
+            t.setText(L.t("Noch keine Themen – mit LASSO markieren → 📍 KAPITEL"));
+            t.setTextColor(ink2);
+            t.setPadding(dp(10), 0, dp(10), 0);
+            list.addView(t);
+        }
+        hs.addView(list);
+        tourBar.addView(hs, new LinearLayout.LayoutParams(0, -2, 1f));
+        tourBar.addView(chip("›", v -> tourStep(1)));
+        tourBar.addView(chip("✕", v -> closeTour()));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        lp.setMargins(dp(12), dp(150), dp(12), 0);
+        root.addView(tourBar, lp);
+        tourAt = -1;
+        tourGo(-1);
+        if (a.length() > 0 && chapters().length() == 0)
+            Toast.makeText(this, L.t("Themen automatisch aus den Wolken · eigene: LASSO → 📍 KAPITEL"), Toast.LENGTH_LONG).show();
+    }
+
+    private void closeTour() {
+        FrameLayout root = (FrameLayout) board.getParent();
+        if (tourBar != null) root.removeView(tourBar);
+        if (tourMarks != null) root.removeView(tourMarks);
+        tourBar = null;
+        tourMarks = null;
+        tourAt = -1;
+    }
+
+    private void tourStep(int d) {
+        int n = tourList().length();
+        if (n == 0) return;
+        int next = tourAt + d;
+        if (next >= n) next = -1;                   // after the last topic: back to the whole picture
+        else if (next < -1) next = n - 1;
+        tourGo(next);
+    }
+
+    /** -1 = fly out to everything; otherwise into that chapter. */
+    private void tourGo(int i) {
+        JSONArray a = tourList();
+        RectF target;
+        if (i < 0 || i >= a.length()) {
+            i = -1;
+            List<Stroke> all = new ArrayList<>();
+            for (Stroke s : strokes) if (!s.eraser) all.add(s);
+            target = contentBox(all);
+            if (target == null) return;
+            for (int k = 0; k < a.length(); k++) target.union(chapterRect(a.optJSONObject(k)));
+        } else target = chapterRect(a.optJSONObject(i));
+        tourAt = i;
+        if (tourBar != null) {
+            View hl = tourBar.findViewWithTag("ch" + i);
+            for (int k = 0; k < a.length(); k++) {
+                View c = tourBar.findViewWithTag("ch" + k);
+                if (c instanceof TextView) ((TextView) c).setTextColor(k == i ? ink : rust);
+            }
+            if (hl != null) ((View) hl.getParent().getParent()).post(() -> ((HorizontalScrollView) hl.getParent().getParent()).smoothScrollTo(Math.max(0, hl.getLeft() - dp(40)), 0));
+        }
+        flyToRect(target);
+    }
+
+    /** A presentation-style flight: out a little in the middle, then in to the rectangle. */
+    private void flyToRect(RectF r) {
+        float w = board.getWidth(), h = board.getHeight();
+        float top = dp(210), bottom = dp(90);                 // keep clear of the toolbars and the chapter bar
+        float aw = w - dp(48), ah = Math.max(dp(120), h - top - bottom);
+        float z1 = paperOn() ? board.zoom : Math.max(0.15f, Math.min(5f, Math.min(aw / Math.max(1, r.width()), ah / Math.max(1, r.height()))));
+        float tx1 = w / 2f - r.centerX() * z1, ty1 = top + ah / 2f - r.centerY() * z1;
+        final float z0 = board.zoom, tx0 = board.tx, ty0 = board.ty;
+        // the screen-centre point in board coordinates, start and end
+        final float cx0 = (w / 2f - tx0) / z0, cy0 = (top + ah / 2f - ty0) / z0, cx1 = r.centerX(), cy1 = r.centerY();
+        float far = (float) Math.hypot(cx1 - cx0, cy1 - cy0) * Math.min(z0, z1) / Math.max(w, h);
+        final float dip = paperOn() ? 0 : Math.min(0.45f, far * 0.5f);
+        if (tourAnim != null) tourAnim.cancel();
+        tourAnim = android.animation.ValueAnimator.ofFloat(0, 1);
+        tourAnim.setDuration(paperOn() ? 650 : 900);
+        tourAnim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        tourAnim.addUpdateListener(v -> {
+            float f = (float) v.getAnimatedValue();
+            float z = (float) (z0 * Math.pow(z1 / z0, f)) * (1 - dip * (float) Math.sin(Math.PI * f));
+            float cx = cx0 + (cx1 - cx0) * f, cy = cy0 + (cy1 - cy0) * f;
+            board.zoom = z;
+            board.tx = w / 2f - cx * z;
+            board.ty = top + ah / 2f - cy * z;
+            board.update();
+            if (tourMarks != null) tourMarks.invalidate();
+        });
+        tourAnim.start();
+    }
+
+    private void chapterEdit(int i) {
+        JSONArray a = chapters();
+        if (i >= a.length()) return;
+        EditText e = new EditText(this);
+        e.setText(a.optJSONObject(i).optString("n"));
+        e.setSingleLine(true);
+        new AlertDialog.Builder(this)
+            .setTitle(L.t("Kapitel"))
+            .setView(e)
+            .setPositiveButton("OK", (d, w) -> {
+                try { a.optJSONObject(i).put("n", e.getText().toString().trim()); } catch (Exception ignored) { }
+                saveChapters(a);
+                closeTour(); tourToggle();
+            })
+            .setNeutralButton(L.t("Löschen"), (d, w) -> { a.remove(i); saveChapters(a); closeTour(); tourToggle(); })
+            .setNegativeButton(L.t("Abbrechen"), null)
+            .show();
+    }
+
+    /** The chapter frames over the board: dashed, numbered; a tap on a number flies into it. */
+    private final class TourMarks extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final List<RectF> hits = new ArrayList<>();
+
+        TourMarks() { super(BoardActivity.this); }
+
+        @Override protected void onDraw(Canvas c) {
+            hits.clear();
+            JSONArray a = tourList();
+            for (int i = 0; i < a.length(); i++) {
+                RectF r = chapterRect(a.optJSONObject(i));
+                board.view.mapRect(r);
+                boolean on = i == tourAt;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(on ? 2 : 1.5f));
+                p.setColor(on ? rust : (rust & 0x00FFFFFF) | 0x88000000);
+                p.setPathEffect(on ? null : new android.graphics.DashPathEffect(new float[]{dp(7), dp(6)}, 0));
+                c.drawRoundRect(r, dp(10), dp(10), p);
+                p.setPathEffect(null);
+                String label = (i + 1) + "  " + a.optJSONObject(i).optString("n").toUpperCase(java.util.Locale.ROOT);
+                p.setTextSize(dp(12));
+                p.setTypeface(android.graphics.Typeface.MONOSPACE);
+                p.setLetterSpacing(0.08f);
+                float tw = p.measureText(label);
+                RectF tag = new RectF(r.left, r.top - dp(26), r.left + tw + dp(20), r.top - dp(2));
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? rust : card);
+                c.drawRoundRect(tag, dp(12), dp(12), p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(1));
+                p.setColor(rust);
+                c.drawRoundRect(tag, dp(12), dp(12), p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? 0xFFFFFFFF : rust);
+                c.drawText(label, tag.left + dp(10), tag.bottom - dp(8), p);
+                hits.add(tag);
+            }
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN && e.getActionMasked() != android.view.MotionEvent.ACTION_UP) return false;
+            for (int i = 0; i < hits.size(); i++) {
+                RectF h = new RectF(hits.get(i));
+                h.inset(-dp(6), -dp(6));
+                if (h.contains(e.getX(), e.getY())) {
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) tourGo(i == tourAt ? -1 : i);
+                    return true;
+                }
+            }
+            return false;                                            // everything else goes on to the board
+        }
+    }
+
+    /* ---------- 🧮 RECHNER: a small calculator that floats over the board; the result can go onto the board ---------- */
+
+    private LinearLayout calc;
+    private TextView calcIn, calcOut;
+    private String calcAns = "";
+
+    private void calcToggle() {
+        FrameLayout root = (FrameLayout) board.getParent();
+        if (calc != null) { root.removeView(calc); calc = null; return; }
+        calc = new LinearLayout(this);
+        calc.setOrientation(LinearLayout.VERTICAL);
+        calc.setPadding(dp(12), dp(8), dp(12), dp(12));
+        GradientDrawable bgd = new GradientDrawable();
+        bgd.setColor(card);
+        bgd.setStroke(dp(1), line);
+        bgd.setCornerRadius(dp(18));
+        calc.setBackground(bgd);
+        calc.setElevation(dp(12));
+        calc.setClickable(true);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        View dash = new View(this);
+        dash.setBackgroundColor(rust);
+        head.addView(dash, new LinearLayout.LayoutParams(dp(18), dp(2)));
+        TextView lab = new TextView(this);
+        lab.setText(L.t("RECHNER"));
+        lab.setTypeface(android.graphics.Typeface.MONOSPACE);
+        lab.setLetterSpacing(0.2f);
+        lab.setTextSize(10);
+        lab.setTextColor(ink3);
+        lab.setPadding(dp(8), dp(8), 0, dp(8));
+        head.addView(lab, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView x = new TextView(this);
+        x.setText("✕");
+        x.setTextColor(ink2);
+        x.setPadding(dp(12), dp(6), dp(4), dp(6));
+        x.setOnClickListener(v -> calcToggle());
+        head.addView(x);
+        calc.addView(head);
+        float[] down = new float[2];
+        head.setOnTouchListener((v, e) -> {                          // drag it by the header
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { down[0] = e.getRawX() - calc.getTranslationX(); down[1] = e.getRawY() - calc.getTranslationY(); }
+            else if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) { calc.setTranslationX(e.getRawX() - down[0]); calc.setTranslationY(e.getRawY() - down[1]); }
+            return true;
+        });
+        calcIn = new TextView(this);
+        calcIn.setTextColor(ink);
+        calcIn.setTextSize(22);
+        calcIn.setGravity(Gravity.END);
+        calcIn.setSingleLine(true);
+        calcIn.setHorizontallyScrolling(true);
+        calcIn.setPadding(dp(6), dp(4), dp(6), 0);
+        calc.addView(calcIn);
+        calcOut = new TextView(this);
+        calcOut.setTextColor(rust);
+        calcOut.setTextSize(16);
+        calcOut.setGravity(Gravity.END);
+        calcOut.setPadding(dp(6), 0, dp(6), dp(8));
+        calc.addView(calcOut);
+        String[][] keys = {
+            {"C", "⌫", "(", ")", "÷"},
+            {"sin", "7", "8", "9", "×"},
+            {"cos", "4", "5", "6", "−"},
+            {"tan", "1", "2", "3", "+"},
+            {"√", "^", "0", ".", "="},
+            {"π", "g", "%", "ANS", "→"}};
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(5);
+        for (String[] row : keys) for (String k : row) {
+            TextView b = new TextView(this);
+            b.setText(k.equals("→") ? "→ ✎" : k);
+            b.setGravity(Gravity.CENTER);
+            b.setTextSize(k.length() > 2 ? 13 : 18);
+            boolean op = "÷×−+=^→".contains(k) && k.length() == 1;
+            b.setTextColor(k.equals("=") || k.equals("→") ? 0xFFFFFFFF : op ? rust : ink);
+            GradientDrawable kb = new GradientDrawable();
+            kb.setCornerRadius(dp(10));
+            kb.setColor(k.equals("=") || k.equals("→") ? rust : bg);
+            kb.setStroke(dp(1), line);
+            b.setBackground(kb);
+            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+            lp.width = dp(54);
+            lp.height = dp(44);
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            b.setOnClickListener(v -> calcKey(k));
+            g.addView(b, lp);
+        }
+        calc.addView(g);
+        TextView hint = new TextView(this);
+        hint.setText(L.t("Winkel in Grad · g = 9.81 · → ✎ schreibt es aufs Board"));
+        hint.setTextColor(ink3);
+        hint.setTextSize(10);
+        hint.setPadding(dp(4), dp(6), dp(4), 0);
+        calc.addView(hint);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        lp.setMargins(0, 0, dp(70), 0);
+        root.addView(calc, lp);
+        calcIn.setText(prefs.getString("calcIn", ""));
+        calcLive();
+    }
+
+    private void calcKey(String k) {
+        String t = calcIn.getText().toString();
+        switch (k) {
+            case "C": t = ""; break;
+            case "⌫": t = t.isEmpty() ? t : t.endsWith("sin(") || t.endsWith("cos(") || t.endsWith("tan(") ? t.substring(0, t.length() - 4) : t.substring(0, t.length() - 1); break;
+            case "sin": case "cos": case "tan": t += k + "("; break;
+            case "√": t += "√("; break;
+            case "ANS": t += calcAns; break;
+            case "=": {
+                String r = calcEval(t);
+                if (r != null) { calcAns = r; t = r; }
+                else Toast.makeText(this, L.t("Rechnung unvollständig"), Toast.LENGTH_SHORT).show();
+                break;
+            }
+            case "→": calcToBoard(t); return;
+            default: t += k;
+        }
+        calcIn.setText(t);
+        prefs.edit().putString("calcIn", t).apply();
+        calcLive();
+    }
+
+    private void calcLive() {
+        String t = calcIn.getText().toString();
+        String r = t.isEmpty() ? null : calcEval(t);
+        calcOut.setText(r == null || r.equals(t) ? "" : "= " + r);
+    }
+
+    /** The current sum and its result in your colour, in the middle of what you see. */
+    private void calcToBoard(String t) {
+        String r = calcEval(t);
+        if (t.isEmpty() || r == null) return;
+        float cx = (board.getWidth() / 2f - board.tx) / board.zoom, cy = (board.getHeight() / 2f - board.ty) / board.zoom;
+        float size = paperCell()[1] * 1.3f;
+        writeHand(r.equals(t) ? t : t + " = " + r, cx, cy, size, size * 30, colour == 0 ? ink : colour, false);
+        board.rebuild();
+        save();
+        Toast.makeText(this, L.t("Aufs Board geschrieben – mit LASSO verschieben"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Result as text, or null when the sum doesn't parse yet. */
+    private static String calcEval(String t) {
+        try {
+            double v = new CalcParser(t).parse();
+            if (Double.isNaN(v) || Double.isInfinite(v)) return null;
+            if (Math.abs(v - Math.rint(v)) < 1e-9 && Math.abs(v) < 1e15) return Long.toString(Math.round(v));
+            String s = new java.math.BigDecimal(v).round(new java.math.MathContext(10)).stripTrailingZeros().toPlainString();
+            return s;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** + − × ÷ ^ %, brackets, √, sin/cos/tan in degrees, π, g; an implicit × between "2(" or "2π". */
+    private static final class CalcParser {
+        private final String s;
+        private int i;
+
+        CalcParser(String s) { this.s = s.replace(" ", ""); }
+
+        double parse() {
+            double v = sum();
+            if (i != s.length()) throw new IllegalArgumentException();
+            return v;
+        }
+
+        private boolean eat(char c) { if (i < s.length() && s.charAt(i) == c) { i++; return true; } return false; }
+
+        private double sum() {
+            double v = product();
+            while (true) {
+                if (eat('+')) v += product();
+                else if (eat('−') || eat('-')) v -= product();
+                else return v;
+            }
+        }
+
+        private double product() {
+            double v = power();
+            while (true) {
+                if (eat('×') || eat('*')) v *= power();
+                else if (eat('÷') || eat('/') || eat(':')) v /= power();
+                else if (i < s.length() && (s.charAt(i) == '(' || s.charAt(i) == 'π' || s.charAt(i) == '√' || s.charAt(i) == 'g'
+                    || s.startsWith("sin", i) || s.startsWith("cos", i) || s.startsWith("tan", i))) v *= power();   // 2(…), 2π
+                else return v;
+            }
+        }
+
+        private double power() {
+            double v = unary();
+            if (eat('^')) v = Math.pow(v, power());
+            return v;
+        }
+
+        private double unary() {
+            if (eat('−') || eat('-')) return -unary();
+            if (eat('+')) return unary();
+            double v = atom();
+            while (eat('%')) v /= 100;
+            return v;
+        }
+
+        private double atom() {
+            if (eat('(')) { double v = sum(); eat(')'); return v; }       // a missing ")" at the end is forgiven
+            if (eat('π')) return Math.PI;
+            if (eat('g')) return 9.81;
+            if (eat('√')) return Math.sqrt(unary());
+            for (String f : new String[]{"sin", "cos", "tan"}) {
+                if (s.startsWith(f, i)) {
+                    i += 3;
+                    double a = Math.toRadians(unary());
+                    double r = f.equals("sin") ? Math.sin(a) : f.equals("cos") ? Math.cos(a) : Math.tan(a);
+                    return Math.abs(r) < 1e-12 ? 0 : r;
+                }
+            }
+            int st = i;
+            while (i < s.length() && (Character.isDigit(s.charAt(i)) || s.charAt(i) == '.' || s.charAt(i) == ',')) i++;
+            if (st == i) throw new IllegalArgumentException();
+            return Double.parseDouble(s.substring(st, i).replace(',', '.'));
+        }
+    }
 }
