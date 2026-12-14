@@ -2369,7 +2369,13 @@ public class BoardActivity extends Activity {
     }
 
     /** The board as a PNG (strokes only, on the board's colour), via the share sheet. */
-    private void share() { share(null); }
+    private void share() {
+        new AlertDialog.Builder(this).setItems(new String[]{
+            pageRect() != null ? L.t("🖨 Drucken – das A4-Blatt (weisses Papier)") : L.t("🖨 Drucken – ganzes Board auf A4 (weisses Papier)"),
+            L.t("↗ Als Bild teilen")}, (d, w) -> {
+                if (w == 0) printBoard(); else share(null);
+            }).show();
+    }
 
     /** Board as a picture; with pkg (e.g. the Claude app) it goes straight there with a short request. */
     private void share(String pkg) {
@@ -2391,7 +2397,7 @@ public class BoardActivity extends Activity {
         if (prefs.getBoolean("clouds", true)) board.drawClouds(lc, 1f);
         Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        c.drawColor(bg);
+        c.drawColor(night ? bg : 0xFFFFFFFF);                 // white paper, not the beige of the soft mode
         c.drawBitmap(layer, 0, 0, null);
         if (Build.VERSION.SDK_INT < 29) {
             Toast.makeText(this, L.t("Teilen braucht Android 10 oder neuer"), Toast.LENGTH_LONG).show();
@@ -6569,21 +6575,62 @@ public class BoardActivity extends Activity {
     /** Draws the page area at 200 dpi on white and hands it to Android's print dialog as a one-page A4 PDF. */
     private void pagePrint() {
         RectF r = pageRect();
-        if (r == null) return;
-        boolean land = pageLand();
+        if (r != null) printArea(r, pageLand(), false);
+    }
+
+    /** 🖨 from SHARE: the A4 page if there is one, otherwise everything on the board, fitted onto A4. */
+    private void printBoard() {
+        save();
+        RectF r = pageRect();
+        if (r != null) { printArea(r, pageLand(), false); return; }
+        float[] b = board.bounds();
+        if (b == null) { Toast.makeText(this, L.t("Noch leer"), Toast.LENGTH_SHORT).show(); return; }
+        RectF all = new RectF(b[0], b[1], b[2], b[3]);
+        printArea(all, all.width() > all.height() * 1.15f, true);
+    }
+
+    /** Only the ink and pictures go on white paper: no dots, no clouds, no tinted background. fit = scale into a 1 cm margin. */
+    private void printArea(RectF r, boolean land, boolean fit) {
         int wpx = land ? 2339 : 1654, hpx = land ? 1654 : 2339;
         Bitmap bm;
         try { bm = Bitmap.createBitmap(wpx, hpx, Bitmap.Config.ARGB_8888); }
         catch (OutOfMemoryError e) { Toast.makeText(this, L.t("Zu wenig Speicher zum Drucken"), Toast.LENGTH_SHORT).show(); return; }
         Canvas c = new Canvas(bm);
         c.drawColor(0xFFFFFFFF);
-        float k = wpx / r.width();
-        c.scale(k, k);
-        c.translate(-r.left, -r.top);
-        c.clipRect(r);
+        if (fit) {
+            float m = wpx / 21f;                                          // 1 cm at this size
+            float k = Math.min((wpx - 2 * m) / Math.max(1, r.width()), (hpx - 2 * m) / Math.max(1, r.height()));
+            k = Math.min(k, wpx / (paperCell()[0] / 5f * (land ? 297 : 210)));   // never bigger than real size
+            c.translate(m, m);
+            c.scale(k, k);
+            c.translate(-r.left, -r.top);
+        } else {
+            float k = wpx / r.width();
+            c.scale(k, k);
+            c.translate(-r.left, -r.top);
+            c.clipRect(r);
+        }
         List<Stroke> in = new ArrayList<>();
         for (Stroke st : strokes) if (st.eraser || RectF.intersects(box(st), r)) in.add(st);
-        board.drawLayered(c, in);
+        // light ink written at night would vanish on white paper: print it dark
+        List<Stroke> swapped = new ArrayList<>();
+        List<Integer> was = new ArrayList<>();
+        for (Stroke st : in) {
+            if (st.image != null || st.eraser) continue;
+            int cc = st.colour;
+            float lum = (0.299f * ((cc >> 16) & 255) + 0.587f * ((cc >> 8) & 255) + 0.114f * (cc & 255)) / 255f;
+            if (lum > 0.85f) { was.add(cc); st.colour = (cc & 0xFF000000) | 0x1A1A1A; swapped.add(st); }
+        }
+        // the eraser clears to transparent: draw on a clear layer first, then onto the white page
+        Bitmap ink = Bitmap.createBitmap(wpx, hpx, Bitmap.Config.ARGB_8888);
+        Canvas ic = new Canvas(ink);
+        ic.setMatrix(c.getMatrix());
+        if (!fit) ic.clipRect(r);
+        board.drawLayered(ic, in);
+        for (int i = 0; i < swapped.size(); i++) swapped.get(i).colour = was.get(i);
+        c.setMatrix(null);
+        c.drawBitmap(ink, 0, 0, null);
+        ink.recycle();
         File pdf = new File(getCacheDir(), "a4_print.pdf");
         android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
         int pw = land ? 842 : 595, ph = land ? 595 : 842;                // A4 in points
