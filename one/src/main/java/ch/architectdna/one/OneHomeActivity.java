@@ -1327,6 +1327,7 @@ public class OneHomeActivity extends Activity {
     }
 
     private void openDrawer() {
+        useAt = 0;                                          // fresh usage each time the drawer opens
         if (editor.getVisibility() == View.VISIBLE) saveEditor();
         search.setText("");
         openFolder = null;
@@ -1367,11 +1368,61 @@ public class OneHomeActivity extends Activity {
     /** What you open at this time of day (Statistik): this 3-hour window counts triple, all-time once. */
     private List<App> suggested(int n) {
         final int hb = hourBucket();
+        usage();
+        java.util.Map<App, Float> score = new java.util.HashMap<>();
+        for (App a : apps) {
+            float v = prefs.getInt("u_" + key(a) + "_" + hb, 0) * 3 + prefs.getInt("n_" + key(a), 0);
+            v += usedMin(a) / 15f;                         // + real time in the app over the last week, however it was opened
+            if (v > 0) score.put(a, v);
+        }
+        List<App> out = new ArrayList<>(score.keySet());
+        Collections.sort(out, (x, y) -> Float.compare(score.get(y), score.get(x)));
+        return out.size() > n ? out.subList(0, n) : out;
+    }
+
+    /* Real use from Android (Usage access): apps opened from Gemini, notifications, split screen or another launcher count too. */
+    private final java.util.Map<String, long[]> use = new java.util.HashMap<>();     // pkg → {foreground ms (7 days), last used}
+    private long useAt;
+
+    private boolean usageAllowed() {
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            return ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName())
+                == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) { return false; }
+    }
+
+    private void usage() {
+        if (now() - useAt < 60_000L) return;
+        useAt = now();
+        use.clear();
+        if (!usageAllowed()) return;
+        try {
+            android.app.usage.UsageStatsManager um = (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            long t = System.currentTimeMillis();
+            for (android.app.usage.UsageStats u : um.queryAndAggregateUsageStats(t - 7L * 86_400_000L, t).values())
+                use.put(u.getPackageName(), new long[]{u.getTotalTimeInForeground(), u.getLastTimeUsed()});
+        } catch (Exception ignored) { }
+    }
+
+    /** One launcher entry per package only: ARC's many apps share a package, so its time can't be split among them. */
+    private boolean ownEntry(App a) {
+        if (a.pkg.equals(getPackageName()) || a.pkg.startsWith("ch.architectdna")) return false;
+        int k = 0;
+        for (App b : apps) if (b.pkg.equals(a.pkg) && ++k > 1) return false;
+        return true;
+    }
+
+    private float usedMin(App a) {
+        long[] u = use.get(a.pkg);
+        return u == null || !ownEntry(a) ? 0 : u[0] / 60_000f;
+    }
+
+    private List<App> lastUsed(int n) {
+        usage();
         List<App> out = new ArrayList<>();
-        for (App a : apps) if (prefs.getInt("n_" + key(a), 0) > 0) out.add(a);
-        Collections.sort(out, (x, y) -> Integer.compare(
-            prefs.getInt("u_" + key(y) + "_" + hb, 0) * 3 + prefs.getInt("n_" + key(y), 0),
-            prefs.getInt("u_" + key(x) + "_" + hb, 0) * 3 + prefs.getInt("n_" + key(x), 0)));
+        for (App a : apps) { long[] u = use.get(a.pkg); if (u != null && u[1] > 0 && u[0] > 0 && ownEntry(a)) out.add(a); }
+        Collections.sort(out, (x, y) -> Long.compare(use.get(y.pkg)[1], use.get(x.pkg)[1]));
         return out.size() > n ? out.subList(0, n) : out;
     }
 
@@ -1691,6 +1742,22 @@ public class OneHomeActivity extends Activity {
         if (!most.isEmpty()) {
             into.addView(section(L.t("Meistgenutzt")));
             for (App a : most) into.addView(listRow(a));
+        }
+        List<App> last = lastUsed(4);
+        if (!last.isEmpty()) {
+            into.addView(section(L.t("Zuletzt benutzt")));
+            for (App a : last) into.addView(listRow(a));
+        } else if (!usageAllowed()) {
+            into.addView(section(L.t("Zuletzt benutzt")));
+            TextView ask = text(13, RUST, Typeface.DEFAULT);
+            ask.setText(L.t("Nutzungszugriff erlauben ›  dann zählt auch Gemini & Co., egal wie du sie öffnest"));
+            ask.setPadding(dp(8), dp(8), dp(8), dp(8));
+            ask.setOnClickListener(v -> {
+                useAt = 0;
+                try { startActivity(new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) { startActivity(new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
+            });
+            into.addView(ask);
         }
         List<App> recent = new ArrayList<>(apps);
         Collections.sort(recent, (x, y) -> Long.compare(installedAt(y), installedAt(x)));

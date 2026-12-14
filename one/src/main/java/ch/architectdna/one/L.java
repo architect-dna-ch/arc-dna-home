@@ -37,6 +37,7 @@ final class L {
     }
 
     private static final String[] DATA = {
+        "Zuletzt benutzt\u0002Recently used\u0001Nutzungszugriff erlauben ›  dann zählt auch Gemini & Co., egal wie du sie öffnest\u0002Allow usage access ›  then Gemini & co. count too, however you open them\u0001",
         "Aktualisiert auf \u0002Updated to \u0001",
         " GESCHÄTZT\u0002 ESTIMATED\u0001",
         "Baut die neue Version\u0002Building the new version\u0001",
