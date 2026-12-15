@@ -3139,7 +3139,8 @@ public class BoardActivity extends Activity {
                 pressX = e.getX();
                 pressY = e.getY();
                 removeCallbacks(pickUp);
-                postDelayed(pickUp, 450);
+                int tool = e.getToolType(0);                  // the pen never lifts a picture: holding it still is just writing
+                if (tool != MotionEvent.TOOL_TYPE_STYLUS && tool != MotionEvent.TOOL_TYPE_ERASER) postDelayed(pickUp, 450);
                 current = new Stroke();
                 toolLine = geo != null && !eraser && geo.begin(e.getX(), e.getY());   // along the ruler / on the compass circle
                 born.put(current, SystemClock.uptimeMillis());
