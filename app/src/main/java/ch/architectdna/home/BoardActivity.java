@@ -524,6 +524,7 @@ public class BoardActivity extends Activity {
     protected void onResume() {
         super.onResume();
         NoteDock.show(this);
+        LinkReceiver.keepOnWhileLinked(this);           // plugged into the Mac for ARC Link: the screen stays on
         if (cam != null) cam.start();
     }
 

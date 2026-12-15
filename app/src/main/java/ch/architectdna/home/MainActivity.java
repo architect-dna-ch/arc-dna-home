@@ -6490,6 +6490,7 @@ public class MainActivity extends Activity implements SensorEventListener, HeadT
     protected void onResume() {
         super.onResume();
         NoteDock.show(this);
+        LinkReceiver.keepOnWhileLinked(this);           // plugged into the Mac for ARC Link: the screen stays on
         checkUnlocks();                      // games and scenes add friendship too
         registerReceiver(lowWatch, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         handler.removeCallbacks(friendTick);

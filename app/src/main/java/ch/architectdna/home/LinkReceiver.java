@@ -26,6 +26,7 @@ public class LinkReceiver extends BroadcastReceiver {
         // when there is no external keyboard.
         if (a != null && a.startsWith("ch.architectdna.home."))
             c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putLong("kbdSeenAt", System.currentTimeMillis()).apply();
+        if (a != null && a.startsWith("ch.architectdna.home.")) stayAwakeOnUsb(c);
         if ("ch.architectdna.home.KBD_BATT".equals(a)) {
             int level = i.getIntExtra("level", -1);
             if (level >= 0 && KbdBatt.canShow(c)) KbdBatt.show(c.getApplicationContext(), level, i.getBooleanExtra("charging", false));
@@ -48,6 +49,36 @@ public class LinkReceiver extends BroadcastReceiver {
             ClipboardManager cm = c.getSystemService(ClipboardManager.class);
             if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("ARC Link", t));
         }
+    }
+
+    /**
+     * Plugged into the Mac for ARC Link, the screen must not go black: Android's own "stay awake
+     * while charging", but for USB only (value 2), so on the wall charger it still sleeps as usual.
+     * Needs WRITE_SECURE_SETTINGS (granted once over ARC Link); without it the ARC screens keep
+     * themselves on while the cable is in (see keepOnWhileLinked).
+     */
+    static void stayAwakeOnUsb(Context c) {
+        if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        try {
+            android.content.ContentResolver r = c.getContentResolver();
+            int v = android.provider.Settings.Global.getInt(r, android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0);
+            if ((v & 2) == 0) android.provider.Settings.Global.putInt(r, android.provider.Settings.Global.STAY_ON_WHILE_PLUGGED_IN, v | 2);
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** True while the tablet hangs on a USB cable (the Mac) and ARC Link spoke in the last 10 minutes. */
+    static boolean linkedNow(Context c) {
+        Intent b = c.registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        boolean usb = b != null && b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) == android.os.BatteryManager.BATTERY_PLUGGED_USB;
+        long seen = c.getSharedPreferences("home", Context.MODE_PRIVATE).getLong("kbdSeenAt", 0);
+        return usb && System.currentTimeMillis() - seen < 600_000L;
+    }
+
+    /** Fallback without the permission: an ARC screen in front keeps the display on while linked. */
+    static void keepOnWhileLinked(android.app.Activity a) {
+        stayAwakeOnUsb(a);
+        if (linkedNow(a)) a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     /**
